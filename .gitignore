@@ -20,3 +20,7 @@
 .idea/
 *.swp
 *~
+
+# Local build helpers
+/setup.sh
+/build.sh
