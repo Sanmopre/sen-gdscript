@@ -1,0 +1,24 @@
+{% include "header" %}
+{% if exists("maxSize") %}
+
+## Most elements the sequence holds{% if fixedSize %}; it always holds exactly this many{% endif %}.
+const MAX_SIZE := {{ maxSize }}
+{% endif %}
+
+
+{% include "identity" %}
+
+
+static func from_wire(wire: Variant) -> {{ annotation }}:
+	var result: {{ annotation }} = []
+	if wire is Array:
+		for element: Variant in wire:
+			result.append({{ elementDecode }})
+	return result
+
+
+static func to_wire(value: Array) -> Array:
+	var result := []
+	for element: Variant in value:
+		result.append({{ elementEncode }})
+	return result

@@ -1,0 +1,22 @@
+# Build output
+/build/
+/dist/
+/CMakeUserPresets.json
+/compile_commands.json
+
+# The bundled generator is built and installed by the packaging script, never committed.
+/addons/sen/bin/*/
+
+# Godot
+.godot/
+
+# Local Godot project used for manual testing
+/project/
+
+# Editors and tools
+.cache/
+.claude/
+.vscode/
+.idea/
+*.swp
+*~

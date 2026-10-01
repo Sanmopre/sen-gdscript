@@ -1,0 +1,53 @@
+{% include "header" %}
+{% for field in fields %}
+
+{% for line in field.doc %}
+##{{ line }}
+{% endfor %}
+var {{ field.gdName }}: {{ field.annotation }} = {{ field.default }}
+{% endfor %}
+
+
+{% include "identity" %}
+
+
+static func from_wire(wire: Variant) -> {{ className }}:
+	var result := {{ className }}.new()
+	if wire is Dictionary:
+		result._sen_read(wire)
+	return result
+
+
+func to_wire() -> Variant:
+{% if hasWireFields %}
+	var wire := {}
+	_sen_write(wire)
+	return wire
+{% else %}
+	# A struct without fields travels as null.
+	return null
+{% endif %}
+
+
+func _sen_read({{ wireParam }}: Dictionary) -> void:
+{% if hasParent %}
+	super._sen_read(wire)
+{% endif %}
+{% for field in fields %}
+	{{ field.gdName }} = {{ field.decode }}
+{% endfor %}
+{% if not hasBody %}
+	pass
+{% endif %}
+
+
+func _sen_write({{ wireParam }}: Dictionary) -> void:
+{% if hasParent %}
+	super._sen_write(wire)
+{% endif %}
+{% for field in fields %}
+	wire["{{ field.name }}"] = {{ field.encode }}
+{% endfor %}
+{% if not hasBody %}
+	pass
+{% endif %}

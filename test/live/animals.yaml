@@ -1,0 +1,20 @@
+# Sen process for the live test: the animals example's cat and dog, served over jsonrpc.
+# The port is substituted by check_live.sh.
+
+load:
+  - name: jsonrpc
+    address: "127.0.0.1"
+    port: @PORT@
+
+build:
+  - name: tutorial
+    freqHz: 30
+    imports: [animals]
+    group: 3
+    objects:
+      - class: animals.CatImpl
+        name: rufus
+        bus: my.tutorial
+      - class: animals.DogImpl
+        name: elon
+        bus: my.tutorial

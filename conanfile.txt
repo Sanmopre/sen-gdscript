@@ -1,0 +1,11 @@
+[requires]
+sen/d7d6b968
+# Sen declares these as non-visible requirements, so they do not reach consumers.
+# Pinned to the versions Sen itself builds with.
+cli11/2.3.2
+inja/3.5.0
+nlohmann_json/3.11.3
+
+[generators]
+CMakeDeps
+CMakeToolchain

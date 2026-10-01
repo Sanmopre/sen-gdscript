@@ -1,0 +1,27 @@
+{% include "header" %}
+{% if exists("unitAbbreviation") %}
+
+## Unit of the value: {{ unitName }}.
+const UNIT := "{{ unitAbbreviation }}"
+{% endif %}
+{% if exists("minValue") %}
+
+## Smallest valid value.
+const MIN_VALUE := {{ minValue }}
+{% endif %}
+{% if exists("maxValue") %}
+
+## Largest valid value.
+const MAX_VALUE := {{ maxValue }}
+{% endif %}
+
+
+{% include "identity" %}
+
+
+static func from_wire(wire: Variant) -> {{ annotation }}:
+	return {{ decode }}
+
+
+static func to_wire(value: {{ annotation }}) -> Variant:
+	return {{ encode }}
