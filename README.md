@@ -158,8 +158,9 @@ This needs the Sen Conan package in the local cache (currently `sen/d7d6b968`, b
 `sen_clang` profile in `basic` mode).
 
 ```bash
-./setup.sh                    # conan install into build/
-./build.sh                    # configure and build
+conan install . --profile=sen_clang --build=missing -o 'sen/*:mode=basic' --output-folder=build
+cmake --preset conan-clang-release
+cmake --build --preset conan-clang-release
 ctest --test-dir build --output-on-failure
 ./scripts/package_linux.sh    # -> dist/sen-godot-<version>-linux.x86_64.zip
 ```
