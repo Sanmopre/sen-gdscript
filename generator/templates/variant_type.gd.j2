@@ -1,0 +1,61 @@
+{% include "header" %}
+
+## Sen name of each alternative, as the wire tags it.
+const TYPES: Array[String] = [
+{% for arm in arms %}
+	"{{ arm.tag }}",
+{% endfor %}
+]
+
+## Which alternative is held: one of [constant TYPES], or empty when none is.
+var type := ""
+## The alternative's value.
+var value: Variant = null
+
+
+func _init(type_: String = "", value_: Variant = null) -> void:
+	type = type_
+	value = value_
+
+
+{% include "identity" %}
+{% for arm in arms %}
+
+
+{% for line in arm.doc %}
+##{{ line }}
+{% endfor %}
+static func of_{{ arm.gdName }}(value_: {{ arm.annotation }}) -> {{ className }}:
+	return {{ className }}.new("{{ arm.tag }}", value_)
+
+
+func is_{{ arm.gdName }}() -> bool:
+	return type == "{{ arm.tag }}"
+{% endfor %}
+
+
+static func from_wire(wire: Variant) -> {{ className }}:
+	var result := {{ className }}.new()
+	if not wire is Dictionary:
+		push_error("Sen: {{ qualifiedName }} expects {type, value}, got %s" % [wire])
+		return result
+	var inner: Variant = wire.get("value")
+	match wire.get("type"):
+{% for arm in arms %}
+		"{{ arm.tag }}":
+			result.type = "{{ arm.tag }}"
+			result.value = {{ arm.decode }}
+{% endfor %}
+		var other:
+			push_error("Sen: {{ qualifiedName }} has no alternative %s" % [other])
+	return result
+
+
+func to_wire() -> Variant:
+	match type:
+{% for arm in arms %}
+		"{{ arm.tag }}":
+			return {"type": type, "value": {{ arm.encode }}}
+{% endfor %}
+	push_error("Sen: {{ qualifiedName }} holds no alternative")
+	return null

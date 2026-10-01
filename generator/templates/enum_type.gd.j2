@@ -1,0 +1,33 @@
+{% include "header" %}
+
+enum Value {
+{% for enumerator in enumerators %}
+{% for line in enumerator.doc %}
+	##{{ line }}
+{% endfor %}
+	{{ enumerator.gdName }} = {{ enumerator.key }},
+{% endfor %}
+}
+
+## Sen name of each enumerator, as it travels on the wire.
+const NAMES := {
+{% for enumerator in enumerators %}
+	Value.{{ enumerator.gdName }}: "{{ enumerator.name }}",
+{% endfor %}
+}
+
+
+{% include "identity" %}
+
+
+## The enumerator a wire name stands for. An unknown name is reported and gives {{ first }}.
+static func from_wire(wire: Variant) -> Value:
+	for value: Value in NAMES:
+		if NAMES[value] == wire:
+			return value
+	push_error("Sen: {{ qualifiedName }} has no enumerator %s" % [wire])
+	return Value.{{ first }}
+
+
+static func to_wire(value: Value) -> String:
+	return NAMES[value]

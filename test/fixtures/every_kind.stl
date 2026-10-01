@@ -1,0 +1,84 @@
+package test.gd;
+
+// Exercises every type kind sen-gdgen emits, plus class and struct inheritance.
+
+// Compass direction.
+enum Direction: u8
+{
+  north,
+  east,
+  south,
+  west
+}
+
+// A point on the ground.
+struct Point
+{
+  x : f64,  // east-west coordinate
+  y : f64   // north-south coordinate
+}
+
+struct Point3D : Point
+{
+  z : f64  // elevation
+}
+
+sequence<Point> Path;
+
+optional<Direction> MaybeDirection;
+
+alias ObjectId u32;
+
+quantity<f32, m> Altitude;
+
+quantity<u16, m> Range [min: 0, max: 500];
+
+// Carries nothing; travels as null.
+struct Ping;
+
+variant Shape
+{
+  Point,
+  Point3D
+}
+
+// Something that can be located.
+class Locatable
+{
+  var position : Point;
+}
+
+class Sensor : extends Locatable
+{
+  var label       : string [writable, confirmed];
+  var serial      : u64 [static];
+  var counter     : i64;
+  var period      : Duration [writable];
+  var lastSeen    : TimeStamp;
+  var heading     : Direction [writable];
+  var maybeHeading : MaybeDirection;
+  var trail       : Path [confirmed];
+  var outline     : Shape;
+  var altitude    : Altitude;
+  var range       : Range;  // a reserved GDScript name
+
+  // A new measurement.
+  event reading(value : f64);
+
+  event alarm(level : u8, where : Point, towards : Direction);
+
+  // Adjusts the zero.
+  fn calibrate(offset : f64  // added to every reading
+              ) -> bool;
+
+  fn reset();
+
+  // Renames it.
+  fn rename(label : string) -> bool;  // the argument shadows the property, so it is renamed
+
+  fn locate(at : Point3D, ping : Ping) -> Shape [const];
+
+  fn history(count : u32) -> Path;
+
+  fn heartbeat() -> Duration [local];
+}
