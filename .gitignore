@@ -1,26 +1,12 @@
-# Build output
 /build/
-/dist/
-/CMakeUserPresets.json
-/compile_commands.json
-
-# The bundled generator is built and installed by the packaging script, never committed.
-/addons/sen/bin/*/
-
-# Godot
-.godot/
-
-# Local Godot project used for manual testing
-/project/
-
-# Editors and tools
-.cache/
-.claude/
+/test-env/build/
+/project/addons/godot_sen/bin/
+/project/sen_types/
+# Godot cache, except the extension list: without it, the very first import of a fresh clone
+# discovers the extension mid-session and Godot crashes on exit (once).
+/project/.godot/*
+!/project/.godot/extension_list.cfg
+.vs/
 .vscode/
 .idea/
-*.swp
-*~
-
-# Local build helpers
-/setup.sh
-/build.sh
+.claude/

@@ -1,193 +1,123 @@
-# sen-godot
+# sen-gdscript
 
-Use [Sen](https://github.com/airbus/sen) objects from Godot 4.4+ as typed GDScript classes.
+Use [Sen](https://github.com/airbus/sen) objects from Godot 4.7: discover them, read their properties, receive their
+events and call their methods from GDScript. You can also generate typed GDScript from Sen STL or HLA FOM files.
 
-Point the addon at your STL (or HLA FOM) files and it generates a GDScript class for every Sen
-type. Connect to a running Sen and the objects it publishes show up as instances of those
-classes. Their properties stay current, events become signals, and methods are calls you
-`await`. Everything autocompletes in the editor.
+A GDExtension runs a Sen kernel **inside the Godot process**, so Godot is a normal participant on the Sen bus
+(through `ether`). Every value goes through Sen's runtime type information, so the extension never has to be
+rebuilt when your types change.
+
+```
+ Sen processes ◄──ether──► Godot process
+                           ├─ Sen kernel + bridge component   (Sen threads)
+                           │     ▲ commands        │ notifications (queues)
+                           └─ SenClient ───────────┘ → signals on the main thread → your GDScript
+```
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `src/` | The C++ extension. `runtime/` holds the embedded kernel and bridge component, `convert/` converts Sen values to Godot values and back, `api/` holds the GDScript classes, and `codegen/` the STL/FOM → GDScript generator. |
+| `extern/godot-cpp` | godot-cpp, as a submodule. |
+| `project/addons/godot_sen/` | **The addon.** It contains the `.gdextension` file, the editor plugin (the Sen dock and Project Settings), the `Sen` autoload, the base classes that generated code uses, and the headless tools. Copy this folder into your own project. |
+| `project/demo/` | A live object browser: a method-call panel, an event log, and a shapes canvas. |
+| `project/tests/` | Integration tests. |
+| `test-env/` | The Sen side for the tests: the `shapes` and `calculators` example packages (from airbus/sen, Apache-2.0) and a producer config. |
+| `tools/` | Scripts that generate code, compile-check it and run the tests. |
+
+## Build (Windows)
+
+You need the Sen release (e.g. `sen-0.7.2-amd64-windows-msvc-19.44...`) and Visual Studio with **the same MSVC toolset
+that Sen was built with** (14.44 for 0.7.2). Sen passes STL objects between DLLs, so build Release/RelWithDebInfo only.
+
+```bat
+git submodule update --init
+set SEN_RELEASE_DIR=C:\path\to\sen-0.7.2-...-release
+build.bat
+```
+
+The build places `godot_sen.dll` and the Sen runtime DLLs in `project/addons/godot_sen/bin/`. Close the Godot editor
+before rebuilding, because Windows locks DLLs that are in use.
+
+## Use
+
+Enable the plugin. It adds the `Sen` autoload (a `SenClient`), which is configured in
+**Project Settings → sen/config**: an optional kernel YAML, network on/off, update frequency, and package imports
+or library paths.
 
 ```gdscript
-cat.position_changed.connect(func(position: AnimalsVec2) -> void: print(position.x))
-cat.made_sound.connect(func(content: String) -> void: print(content))
-await cat.jump_to_location(10, 20)
+var sub := Sen.open("SELECT * FROM my.tutorial")             # any Sen query
+sub.object_added.connect(func(obj: SenObject):
+    print(obj.name, " ", obj.sen_class, " ", obj.get_properties())
+    obj.property_changed.connect(func(name, value): print(name, " = ", value))
+    obj.event_received.connect(func(name, args): print(name, args)))
+
+var calc := sub.find_by_name("goodCalc")
+var call := calc.call_method("add", [3, 4])                    # always asynchronous
+await call.completed
+print(call.ok, " ", call.result, " ", call.error)              # true 7.0 ""
+calc.set_property("someWritableProperty", 1)                   # also returns a SenCall
+print(calc.describe())                                         # properties / methods / events with types
 ```
 
-## How it works
+Values arrive as plain Godot types:
 
-```
- STL / FOM files ──sen-gdgen──▶ res://sen_generated/*.gd    (once, in the editor)
+| Sen type | Godot value |
+|---|---|
+| numbers | `int` / `float` |
+| enums | `int` key |
+| structs | `Dictionary` |
+| variants | `{"key", "type", "value"}` |
+| sequences | `Array` |
+| optionals | the value or `null` |
 
- Sen process                         Godot
- ┌─────────────────────┐  WebSocket  ┌────────────────────────────────────────┐
- │ your objects        │  JSON-RPC   │ SenClient ─▶ SenInterest ─▶ AnimalsCat │
- │ + jsonrpc component │◀───────────▶│              (generated classes)       │
- └─────────────────────┘             └────────────────────────────────────────┘
-```
+Object names are not unique across processes, so identify objects by `id`.
 
-- **The generator** (`sen-gdgen`, bundled with the addon) reads your types with Sen's own
-  parsers and writes one `.gd` script per type. You run it from **Project > Tools > Sen**.
-- **The client** (`SenClient`) talks to Sen's `jsonrpc` component over a WebSocket. You declare
-  *interests*, which are live queries such as `SELECT * FROM my.tutorial`. The client turns each
-  matched object into an instance of its generated class, then keeps it updated.
+### Typed GDScript from STL or FOM
 
-No native code runs in Godot, so new or changed types need no rebuild: regenerate, and Godot
-picks up the scripts. Godot only consumes objects for now; publishing them from Godot needs
-support in Sen first.
+Generate from the **Sen** dock (its inputs are set in Project Settings → sen/codegen) or headless:
 
-## Install
-
-Linux x86_64. The bundled generator needs glibc 2.38 and GCC 13.2's libstdc++ or newer
-(Ubuntu 24.04, Debian 13, Fedora 39 or later).
-
-1. Get `sen-godot-<version>-linux.x86_64.zip` (or [build it](#development)).
-2. Copy its `addons/sen` folder into your project, so you get `<project>/addons/sen/plugin.cfg`:
-   ```bash
-   unzip sen-godot-<version>-linux.x86_64.zip -d /tmp/sg
-   cp -r /tmp/sg/sen-godot-<version>-linux.x86_64/addons/sen <project>/addons/
-   ```
-   The folder must be named `sen`. To upgrade, delete the old `addons/sen` first.
-3. In Godot, enable **Sen** under **Project > Project Settings > Plugins**.
-4. Under **Project Settings > General > Sen > Generator**, set `stl_files`, plus `stl_import_dirs`
-   if they `import` other files. For FOM, set `input` to `FOM` and fill in `fom_dirs` and
-   `fom_mappings`.
-5. Run **Project > Tools > Sen > Generate bindings**. Run it again whenever your types change.
-
-## Quick start
-
-In the Sen process, load the jsonrpc component:
-
-```yaml
-load:
-  - name: jsonrpc
-    address: 0.0.0.0
-    port: 8080
+```sh
+godot --headless --path project -s res://addons/godot_sen/tools/generate.gd -- \
+  --fom-dir fom/rpr --fom-dir fom/netn --mapping fom/mapping/mapping.xml --out res://sen_types/fom
+godot --headless --path project -s res://addons/godot_sen/tools/generate.gd -- \
+  --stl my.stl --include my/imports --out res://sen_types/mine
 ```
 
-In Godot:
+The generator writes one script per package (e.g. `class_name SenRprBaseV20`). It contains enums, `SenStruct` classes
+(`from_dict` / `to_dict`), variant helpers, and `SenObjectProxy` classes with typed properties, `<prop>_changed` signals,
+event signals, and methods that return a `SenCall`. Each output folder also gets a registry whose name comes from the
+folder (`res://sen_types/fom` → `SenFomTypeRegistry`):
 
 ```gdscript
-extends Node
-
-func _ready() -> void:
-    var sen := SenClient.new()
-    add_child(sen)  # it polls the socket every frame, so it lives in the tree
-    if await sen.open("ws://127.0.0.1:8080") != OK:
-        return
-
-    var animals := await sen.create_interest("animals", "SELECT * FROM my.tutorial")
-    animals.object_added.connect(func(object: SenObject) -> void:
-        var cat := object as AnimalsCat
-        if cat:
-            print(cat.taxonomy.species, " at ", cat.position.x)
-            await cat.jump_to_location(10, 20))
+var aircraft = SenFomTypeRegistry.wrap(obj)                    # the most specific generated proxy
+if aircraft is SenRprPhysicalV20.Aircraft:
+    print(aircraft.entityType.countryCode)                     # typed struct
+    aircraft.spatial_changed.connect(func(v): print(v))
 ```
 
-The `animals` names come from Sen's own example package (`examples/packages/animals`).
+Names that clash with Godot classes or GDScript keywords get a `_` suffix (`shapes.Color` → `SenShapes.Color_`).
+Generate each package into one output folder only.
 
-## Reference
+## Tests
 
-### The client
+Set `GODOT` (the Godot 4.7 executable) and `SEN_RELEASE_DIR`, then run the scripts from Git Bash:
 
-- **Interests.** `create_interest(name, query, properties = "*", events = "*", max_rate_hz = 0)`
-  subscribes every matched object to all its properties and events by default. Instead, pass a
-  list of Sen member names, or `null` for none. `object_added` fires with the values already
-  set, and `object_removed` fires when an object leaves. `objects()` and `find(name)` read the
-  current set.
-- **Classes.** An object arrives as the generated class for its Sen class. If that class has
-  no script, it arrives as its nearest generated parent, so `animals.CatImpl` arrives as
-  `AnimalsCat`. If nothing matches, it arrives as a plain `SenObject`, with its values in
-  `untyped_properties`.
-- **Failures.** Failed requests return `false`, `null` or a default value, and are reported
-  through `push_error` and `request_failed`. Nothing throws.
-- **Connection.** After a disconnect, interests drop their objects and the next `open()`
-  declares them again. If you get `notifications_dropped`, call `refresh(object)`. The rest of
-  the jsonrpc API is available through `request(method, params)`, plus the wrappers `ping()`,
-  `list_topology()` and `subscribe_*`/`unsubscribe_*`.
-
-### Generated code
-
-| Sen | GDScript |
-|---|---|
-| class | `extends SenObject` (or its first parent). Properties are typed and read-only. Dynamic properties also get a `<name>_changed` signal, and writable ones a `set_<name>()` you await. Events are typed signals and methods are coroutines. |
-| struct | A typed `var` per field, plus `from_wire()` and `to_wire()`. Inherits its parent struct's script. |
-| enum | `enum Value { ... }` with the Sen keys, used in types as `<ClassName>.Value`. |
-| variant | `type`, `value`, plus `of_<alt>()` constructors and `is_<alt>()` checks. |
-| sequence, optional, alias, quantity | Conversions to typed values. Sequences return `Array[T]`. Quantities also get `UNIT`, `MIN_VALUE` and `MAX_VALUE`. |
-
-| Sen | GDScript type |
-|---|---|
-| `bool`, `u8`..`u32`, `i16`..`i64`, `f32`/`f64`, `string` | `bool`, `int`, `float`, `String` |
-| `u64` | `int`, or a decimal `String` above 2^63 - 1 |
-| `Duration` / `TimeStamp` | `int` nanoseconds / RFC 3339 `String` |
-| `optional<T>` | `T` for structs and variants, else `Variant`; `null` when absent |
-
-Naming:
-- **Types:** `animals.Cat` becomes `class_name AnimalsCat` in `animals/cat.gd`. The package is
-  part of the name because GDScript has a single global class namespace.
-- **Members:** they become snake_case, and the Sen names are kept for the wire.
-- **Reserved names:** a name GDScript reserves gets a trailing `_` (`range` becomes `range_`).
-- **Multiple parents:** a class with several Sen parents extends the first one.
-- **Not generated:** local-only methods.
-
-### Generator settings
-
-| Setting | What |
-|---|---|
-| `input` | `STL` or `FOM` |
-| `stl_files`, `stl_import_dirs` | STL files to generate, and the directories their `import`s resolve against |
-| `fom_dirs`, `fom_mappings` | FOM XML directories and mapping files |
-| `codegen_settings` | Optional cli_gen settings JSON |
-| `output_dir` | Where scripts go, inside the project (default `res://sen_generated`) |
-| `executable` | Optional `sen-gdgen` to use instead of the bundled one, for example one built on an older distro |
-
-Paths can be absolute or `res://`. Regenerating rewrites only the files that changed and deletes
-scripts whose type is gone. It never touches files without the generated header. The generator
-runs only in the editor, and `addons/sen/bin` is left out of exports.
-
-The generator also runs outside Godot. It takes `cli_gen`'s inputs plus `-o`:
-
-```bash
-sen-gdgen stl cat.stl dog.stl -i <stl include dirs> -o <project>/sen_generated
-sen-gdgen fom -d <fom dirs> -m mapping.xml -o <project>/sen_generated
+```sh
+test-env/build.bat                     # once: build the shapes + calculators packages
+tools/gen_examples.sh                  # generate + compile-check res://sen_types/examples
+tools/test_live.sh                     # producer over ether; covers discovery, properties, events, calls, setters, typed proxies
+tools/gen_fom.sh fom/rpr fom/netn --mapping fom/mapping/mapping.xml   # generate + compile-check FOM types
+tools/test_replay.sh path/to/recording # replays a recording (a400: rpr.Aircraft + rpr.Expendables on ig.result)
 ```
 
-## Development
+## Notes
 
-This needs the Sen Conan package in the local cache (currently `sen/d7d6b968`, built with the
-`sen_clang` profile in `basic` mode).
-
-```bash
-conan install . --profile=sen_clang --build=missing -o 'sen/*:mode=basic' --output-folder=build
-cmake --preset conan-clang-release
-cmake --build --preset conan-clang-release
-ctest --test-dir build --output-on-failure
-./scripts/package_linux.sh    # -> dist/sen-godot-<version>-linux.x86_64.zip
-```
-
-Tests:
-
-- **Generator:** checks the shape of the generated scripts for a fixture covering every type kind.
-- **In Godot** (`godot` on `PATH`, or `-DGODOT_EXECUTABLE=...`): loads every generated script
-  with the common warnings treated as errors and round-trips wire values. It also drives the
-  addon's menu in a headless editor.
-- **FOM:** runs when `STD_FOM_PATH` points at the standard FOM data.
-- **Live:** runs the client against a real Sen serving the `animals` example. Enable it with
-  `-DSEN_LIVE_EXECUTABLE=<sen with jsonrpc>` and
-  `-DSEN_LIVE_ANIMALS_STL=<sen>/examples/packages/animals/stl`.
-
-Layout:
-
-| Path | What |
-|---|---|
-| `generator/` | `sen-gdgen` (C++), with its inja templates |
-| `addons/sen/` | The addon: editor plugin (`plugin.gd`, `editor/`) and runtime (`runtime/`) |
-| `test/` | Fixtures and test drivers |
-| `scripts/` | Packaging |
-
-Still to do: builds for other platforms and older distros, and an example project.
-
-## License
-
-[Apache License 2.0](LICENSE). The bundled generator includes Sen's `libcore` (Apache-2.0); its
-licence and those of its third-party dependencies ship next to it in `addons/sen/bin/`.
+- Do not run a kernel in the editor. `SenClient` only auto-starts when the game runs, unless `run_in_editor` is set.
+- `reloadable = false`: the kernel threads make hot-reloading the extension unsafe.
+- The extension is built against godot-cpp's `editor` target and used for every feature tag. A `template_release`
+  build for exported games is still to do.
+- Sen's own logs (spdlog) still go to stdout, not to the Godot output panel.
+- `project/.godot/extension_list.cfg` is committed on purpose. Without it, the very first import of a fresh clone
+  discovers the extension mid-session and Godot 4.7.2 crashes once on exit. Later opens are fine either way.

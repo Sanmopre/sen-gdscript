@@ -1,0 +1,21 @@
+[configuration]
+
+entry_symbol = "godot_sen_library_init"
+compatibility_minimum = "4.7"
+reloadable = false
+
+[libraries]
+
+windows.editor.x86_64 = "res://addons/godot_sen/bin/godot_sen.dll"
+windows.debug.x86_64 = "res://addons/godot_sen/bin/godot_sen.dll"
+windows.release.x86_64 = "res://addons/godot_sen/bin/godot_sen.dll"
+
+[dependencies]
+
+windows.x86_64 = {
+    "res://addons/godot_sen/bin/core.dll" : "",
+    "res://addons/godot_sen/bin/kernel.dll" : "",
+    "res://addons/godot_sen/bin/util.dll" : "",
+    "res://addons/godot_sen/bin/spdlog.dll" : "",
+    "res://addons/godot_sen/bin/ether.dll" : ""
+}

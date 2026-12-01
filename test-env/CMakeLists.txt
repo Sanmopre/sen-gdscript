@@ -1,0 +1,12 @@
+# Sen example packages (shapes, calculators; Apache-2.0, from airbus/sen) used as the Sen side of the tests.
+cmake_minimum_required(VERSION 3.24)
+project(sen_test_env LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+set(SEN_RELEASE_DIR "$ENV{SEN_RELEASE_DIR}" CACHE PATH "Root of the prebuilt Sen release")
+list(APPEND CMAKE_PREFIX_PATH "${SEN_RELEASE_DIR}/cmake/sen")
+find_package(sen REQUIRED CONFIG)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+add_subdirectory(packages/calculators)
+add_subdirectory(packages/shapes)
