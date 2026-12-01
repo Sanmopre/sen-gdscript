@@ -113,15 +113,34 @@ Object names are not unique across processes, so identify objects by `id`.
 
 ### Typed GDScript from STL or FOM
 
-**In the editor:** open the **Sen** tab in the bottom panel (next to Output / Debugger), or use
-**Project → Tools → Sen: Generate GDScript types…**.
+**In the editor:**
 
-- **HLA FOM tab:** use **Add folder…** to add FOM folders (each folder becomes a package) and **Add files…** to add
-  optional Sen mapping XMLs.
-- **STL tab:** use **Add files…** to add STL files and **Add folder…** to add the include folders their imports need.
-- **Output folder:** must be inside the project (**Browse…**). Then click **Generate GDScript**.
+1. Open the **Sen** tab in the bottom panel (next to Output / Debugger), or use
+   **Project → Tools → Sen: Generate GDScript types…**.
+
+   ![The Sen tab in the bottom panel](docs/images/gen_1_sen_tab.png)
+
+2. On the **HLA FOM** tab, use **Add folder…** to add FOM folders (each folder becomes a package) and **Add files…**
+   to add optional Sen mapping XMLs. On the **STL** tab, use **Add files…** for STL files and **Add folder…** for the
+   include folders their imports need. The pickers can browse anywhere on disk.
+
+   ![Folder picker](docs/images/gen_2_folder_picker.png)
+
+3. Choose an **Output folder** inside the project (**Browse…**).
+
+   ![Inputs filled in](docs/images/gen_3_inputs.png)
+
+4. Click **Generate GDScript**. The log shows the result, and the new scripts appear in the FileSystem dock, ready to
+   use.
+
+   ![After generating](docs/images/gen_4_generated.png)
+
+   The STL tab works the same way:
+
+   ![STL tab](docs/images/gen_5_stl_tab.png)
 
 The inputs are saved in Project Settings → `sen/codegen/*`, so they persist and are shared through `project.godot`.
+(The screenshots come from an editor set to Spanish, so a few built-in labels such as "Eliminar" (Remove) are translated.)
 
 **Headless** (CI or scripts):
 
