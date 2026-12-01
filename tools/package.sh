@@ -33,8 +33,9 @@ sen-gdscript $VERSION (Windows x64, Godot 4.7, Sen 0.7.2)
 2. Requires the Microsoft Visual C++ 2015-2022 x64 runtime (usually already installed):
    https://aka.ms/vs/17/release/vc_redist.x64.exe
 3. Open the project, Project > Project Settings > Plugins > enable "Godot Sen".
-   This adds the "Sen" autoload and the Sen dock (type generation).
-4. Configure in Project Settings > sen/config and sen/codegen.
+   This adds the "Sen" autoload and the "Sen" tab in the bottom panel, where you
+   add FOM folders / STL files and click "Generate GDScript".
+4. Runtime settings: Project Settings > sen/config.
 
 Documentation: https://github.com/Sanmopre/sen-gdscript
 TXT

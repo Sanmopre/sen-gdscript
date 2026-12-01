@@ -22,7 +22,7 @@ rebuilt when your types change.
 2. Make sure the [Microsoft Visual C++ 2015–2022 x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) is
    installed (most machines already have it).
 3. Open the project and enable **Project → Project Settings → Plugins → Godot Sen**. This adds the `Sen` autoload
-   and the **Sen** dock.
+   and the **Sen** tab in the bottom panel (the type generator).
 4. Optional: generate typed GDScript for your STL/FOM types (see [Typed GDScript](#typed-gdscript-from-stl-or-fom)).
 
 Requirements: Windows x64, Godot 4.7, and Sen 0.7.2 on the other side of the bus.
@@ -113,13 +113,21 @@ Object names are not unique across processes, so identify objects by `id`.
 
 ### Typed GDScript from STL or FOM
 
-Generate from the **Sen** dock (its inputs are set in Project Settings → sen/codegen) or headless:
+**In the editor:** open the **Sen** tab in the bottom panel (next to Output / Debugger), or use
+**Project → Tools → Sen: Generate GDScript types…**.
+
+- **HLA FOM tab:** use **Add folder…** to add FOM folders (each folder becomes a package) and **Add files…** to add
+  optional Sen mapping XMLs.
+- **STL tab:** use **Add files…** to add STL files and **Add folder…** to add the include folders their imports need.
+- **Output folder:** must be inside the project (**Browse…**). Then click **Generate GDScript**.
+
+The inputs are saved in Project Settings → `sen/codegen/*`, so they persist and are shared through `project.godot`.
+
+**Headless** (CI or scripts):
 
 ```sh
-godot --headless --path project -s res://addons/godot_sen/tools/generate.gd -- \
-  --fom-dir fom/rpr --fom-dir fom/netn --mapping fom/mapping/mapping.xml --out res://sen_types/fom
-godot --headless --path project -s res://addons/godot_sen/tools/generate.gd -- \
-  --stl my.stl --include my/imports --out res://sen_types/mine
+godot --headless --path project -s res://addons/godot_sen/tools/generate.gd --   --fom-dir fom/rpr --fom-dir fom/netn --mapping fom/mapping/mapping.xml --out res://sen_types/fom
+godot --headless --path project -s res://addons/godot_sen/tools/generate.gd --   --stl my.stl --include my/imports --out res://sen_types/mine
 ```
 
 The generator writes one script per package (e.g. `class_name SenRprBaseV20`). It contains enums, `SenStruct` classes
