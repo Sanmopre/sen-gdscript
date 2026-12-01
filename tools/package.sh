@@ -10,14 +10,18 @@ VERSION="$(sed -n 's/^version="\(.*\)"/\1/p' "$ADDON/plugin.cfg")"
 NAME="sen-gdscript-$VERSION-windows-x64"
 STAGE="$ROOT/build/package/$NAME"
 
-for f in godot_sen.dll core.dll kernel.dll util.dll spdlog.dll ether.dll; do
+# Only these go into bin/. The editor leaves working copies (~godot_sen.dll, *.TMP, pdbs) that must not ship.
+BIN_FILES="godot_sen.dll core.dll kernel.dll util.dll spdlog.dll ether.dll"
+for f in $BIN_FILES; do
   [ -f "$ADDON/bin/$f" ] || { echo "missing $ADDON/bin/$f: run build.bat first"; exit 1; }
 done
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE/addons"
 cp -r "$ADDON" "$STAGE/addons/"
-rm -f "$STAGE/addons/godot_sen/bin/"*.pdb
+rm -rf "$STAGE/addons/godot_sen/bin"
+mkdir -p "$STAGE/addons/godot_sen/bin"
+for f in $BIN_FILES; do cp "$ADDON/bin/$f" "$STAGE/addons/godot_sen/bin/"; done
 
 L="$STAGE/addons/godot_sen/licenses"
 mkdir -p "$L/third_party"
