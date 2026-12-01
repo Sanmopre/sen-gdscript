@@ -14,6 +14,26 @@ rebuilt when your types change.
                            └─ SenClient ───────────┘ → signals on the main thread → your GDScript
 ```
 
+## Install (users)
+
+1. Download `sen-gdscript-<version>-windows-x64.zip` from
+   [Releases](https://github.com/Sanmopre/sen-gdscript/releases) and unzip it into your Godot project's root, so
+   that `res://addons/godot_sen/` exists. The zip already contains the Sen runtime DLLs, so you don't need to install Sen.
+2. Make sure the [Microsoft Visual C++ 2015–2022 x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) is
+   installed (most machines already have it).
+3. Open the project and enable **Project → Project Settings → Plugins → Godot Sen**. This adds the `Sen` autoload
+   and the **Sen** dock.
+4. Optional: generate typed GDScript for your STL/FOM types (see [Typed GDScript](#typed-gdscript-from-stl-or-fom)).
+
+Requirements: Windows x64, Godot 4.7, and Sen 0.7.2 on the other side of the bus.
+
+Exporting works as usual. Godot copies `godot_sen.dll` and the Sen DLLs next to the exported `.exe` (both debug and
+release exports have been tested). On first run, Windows may ask to allow network access, because `ether` needs it to
+reach other Sen processes.
+
+If another Sen version's `bin` folder is on `PATH`, it can shadow the bundled DLLs when Sen loads plugins.
+Keep only one Sen version on `PATH`, or none.
+
 ## Layout
 
 | Path | Contents |
@@ -39,6 +59,23 @@ build.bat
 
 The build places `godot_sen.dll` and the Sen runtime DLLs in `project/addons/godot_sen/bin/`. Close the Godot editor
 before rebuilding, because Windows locks DLLs that are in use.
+
+## Packaging a release
+
+```sh
+build.bat                      # cmd, with SEN_RELEASE_DIR set
+tools/package.sh               # Git Bash, with SEN_RELEASE_DIR set
+```
+
+`tools/package.sh` writes `dist/sen-gdscript-<version>-windows-x64.zip`. The version comes from
+`project/addons/godot_sen/plugin.cfg`. The zip contains `addons/godot_sen/` with:
+
+- `bin/`: the extension and the Sen runtime DLLs
+- `licenses/`: sen-gdscript, Sen (Apache-2.0), godot-cpp (MIT), and the third-party licenses shipped with the Sen
+  release
+- `INSTALL.txt`
+
+To publish, create a GitHub Release with tag `v<version>` and attach the zip.
 
 ## Use
 
@@ -116,8 +153,8 @@ tools/test_replay.sh path/to/recording # replays a recording (a400: rpr.Aircraft
 
 - Do not run a kernel in the editor. `SenClient` only auto-starts when the game runs, unless `run_in_editor` is set.
 - `reloadable = false`: the kernel threads make hot-reloading the extension unsafe.
-- The extension is built against godot-cpp's `editor` target and used for every feature tag. A `template_release`
-  build for exported games is still to do.
+- One DLL serves the editor and both export types. It is built against godot-cpp's `editor` target, and debug and
+  release exports have been tested with it.
 - Sen's own logs (spdlog) still go to stdout, not to the Godot output panel.
 - `project/.godot/extension_list.cfg` is committed on purpose. Without it, the very first import of a fresh clone
   discovers the extension mid-session and Godot 4.7.2 crashes once on exit. Later opens are fine either way.
