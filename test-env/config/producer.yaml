@@ -1,0 +1,42 @@
+# The Sen side used to test the Godot bridge: shapes + calculators published on my.tutorial via ether.
+load:
+  - name: ether
+    group: 10
+
+build:
+  - name: shapes_producer
+    group: 4
+    freqHz: 10
+    imports: [shapes]
+    objects:
+      - class: shapes.ShapeImpl
+        name: blueCircle
+        bus: my.tutorial
+        color: blue
+        position: {x: 50.0, y: 50.0}
+        geometry:
+          type: Circle
+          value:
+            radius: 10
+      - class: shapes.ShapeImpl
+        name: redTriangle
+        bus: my.tutorial
+        color: red
+        position: {x: 15.0, y: 22.0}
+        geometry:
+          type: Triangle
+          value:
+            side: 5
+  - name: calculators
+    group: 3
+    freqHz: 30
+    imports: [calculators]
+    objects:
+      - class: calculators.CasioCalculator
+        name: goodCalc
+        bus: my.tutorial
+        model: superCalc
+      - class: calculators.FaultyCalculator
+        name: badCalc
+        bus: my.tutorial
+        model: bsCalc
