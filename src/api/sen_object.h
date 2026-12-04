@@ -28,6 +28,7 @@ public:
   bool is_valid() const { return valid_; }
   bool is_a(const godot::String& qualifiedClassName) const;
   godot::PackedStringArray get_class_lineage() const;
+  int64_t get_class_hash(const godot::String& qualifiedClassName = godot::String()) const;
 
   godot::Variant get_property(const godot::StringName& name) const;
   godot::Dictionary get_properties() const { return props_.duplicate(); }

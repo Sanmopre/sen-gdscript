@@ -1,5 +1,8 @@
 #include "convert/var_convert.h"
 
+#include <set>
+#include <string>
+
 #include "sen/core/base/class_helpers.h"
 #include "sen/core/base/duration.h"
 #include "sen/core/base/timestamp.h"
@@ -542,6 +545,135 @@ Dictionary describeType(const sen::Type& type, bool recursive)
     d["kind"] = "unknown";
   }
   return d;
+}
+
+namespace
+{
+
+void signatureOf(const sen::Type& type, const std::string& path, std::set<std::string>& seen, std::string& out)
+{
+  const std::string name = std::string(type.getName());
+  out += path + " : " + godot::String(typeName(type)).utf8().get_data() + " #" + std::to_string(type.getHash().get());
+
+  auto expand = [&](const sen::Type& t, const std::string& sub) { signatureOf(t, path + "/" + sub, seen, out); };
+  const auto* custom = type.asCustomType();
+  if (custom != nullptr)
+  {
+    const std::string qn(custom->getQualifiedName());
+    if (!seen.insert(qn).second)
+    {
+      out += " (see above)\n";
+      return;
+    }
+  }
+
+  if (const auto* q = type.asQuantityType())
+  {
+    out += " quantity unit=";
+    if (auto u = q->getUnit(); u.has_value() && u.value() != nullptr)
+    {
+      out += std::string(u.value()->getAbbreviation());
+    }
+    out += " min=" + (q->getMinValue() ? std::to_string(*q->getMinValue()) : std::string("-"));
+    out += " max=" + (q->getMaxValue() ? std::to_string(*q->getMaxValue()) : std::string("-"));
+    out += "\n";
+    expand(*q->getElementType(), "element");
+  }
+  else if (const auto* st = type.asStructType())
+  {
+    out += " struct\n";
+    if (auto parent = st->getParent())
+    {
+      expand(*parent.value(), "parent");
+    }
+    for (const auto& f: st->getFields())
+    {
+      expand(*f.type, std::string(f.name));
+    }
+  }
+  else if (const auto* vt = type.asVariantType())
+  {
+    out += " variant\n";
+    for (const auto& f: vt->getFields())
+    {
+      expand(*f.type, "key" + std::to_string(f.key));
+    }
+  }
+  else if (const auto* seq = type.asSequenceType())
+  {
+    out += " sequence max=" + (seq->getMaxSize() ? std::to_string(*seq->getMaxSize()) : std::string("-")) +
+           " fixed=" + std::to_string(seq->hasFixedSize()) + "\n";
+    expand(*seq->getElementType(), "element");
+  }
+  else if (const auto* opt = type.asOptionalType())
+  {
+    out += " optional\n";
+    expand(*opt->getType(), "element");
+  }
+  else if (const auto* al = type.asAliasType())
+  {
+    out += " alias\n";
+    expand(*al->getAliasedType(), "aliased");
+  }
+  else if (const auto* en = type.asEnumType())
+  {
+    out += " enum";
+    for (const auto& e: en->getEnums())
+    {
+      out += " " + std::string(e.name) + "=" + std::to_string(e.key);
+    }
+    out += "\n";
+  }
+  else if (const auto* cls = type.asClassType())
+  {
+    out += " class\n";
+    for (const auto& p: cls->getParents())
+    {
+      expand(*p, "parent");
+    }
+    for (const auto& prop: cls->getProperties(sen::ClassType::SearchMode::doNotIncludeParents))
+    {
+      out += path + "/" + std::string(prop->getName()) + " property cat=" +
+             std::to_string(static_cast<int>(prop->getCategory())) +
+             " transport=" + std::to_string(static_cast<int>(prop->getTransportMode())) +
+             " checked=" + std::to_string(prop->getCheckedSet()) + "\n";
+      expand(*prop->getType(), std::string(prop->getName()));
+    }
+    for (const auto& m: cls->getMethods(sen::ClassType::SearchMode::doNotIncludeParents))
+    {
+      out += path + "/" + std::string(m->getName()) + "() method const=" + std::to_string(m->getConstness() == sen::Constness::constant) +
+             " deferred=" + std::to_string(m->getDeferred()) + " local=" + std::to_string(m->getLocalOnly()) +
+             " transport=" + std::to_string(static_cast<int>(m->getTransportMode())) + "\n";
+      expand(*m->getReturnType(), std::string(m->getName()) + "()/return");
+      for (const auto& a: m->getArgs())
+      {
+        expand(*a.type, std::string(m->getName()) + "()/" + std::string(a.name));
+      }
+    }
+    for (const auto& ev: cls->getEvents(sen::ClassType::SearchMode::doNotIncludeParents))
+    {
+      out += path + "/" + std::string(ev->getName()) + " event transport=" +
+             std::to_string(static_cast<int>(ev->getTransportMode())) + "\n";
+      for (const auto& a: ev->getArgs())
+      {
+        expand(*a.type, std::string(ev->getName()) + "/" + std::string(a.name));
+      }
+    }
+  }
+  else
+  {
+    out += "\n";
+  }
+}
+
+}  // namespace
+
+godot::String typeSignature(const sen::Type& type)
+{
+  std::set<std::string> seen;
+  std::string out;
+  signatureOf(type, std::string(type.getName()), seen, out);
+  return godot::String::utf8(out.c_str(), static_cast<int>(out.size()));
 }
 
 }  // namespace godot_sen

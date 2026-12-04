@@ -32,6 +32,15 @@ func run() -> void:
 	if sen == null:
 		sen = SenClient.new()
 		root.add_child(sen)
+	# -- --fom=<dir>: also load the RPR FOM at runtime (remote objects of locally known classes then use the
+	# extension's generic proxies)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--fom="):
+			var fom := a.get_slice("=", 1)
+			sen.stop()
+			sen.fom_dirs = PackedStringArray([fom + "/base", fom + "/rpr", fom + "/netn", fom + "/link16"])
+			sen.fom_mappings = PackedStringArray([fom + "/mapping/mapping.xml", fom + "/mapping/weather.xml"])
+			print("   FOM loaded at runtime from ", fom)
 	check(sen.start() == OK, "kernel started")
 
 	var sub := sen.open("SELECT * FROM ig.result")

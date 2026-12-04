@@ -69,7 +69,7 @@ std::string SenRuntime::start(const RuntimeOptions& options)
     }
     config.setParams(params);
 
-    component_ = std::make_unique<BridgeComponent>(&commands_, &notifications_, options.freqHz, options.imports);
+    component_ = std::make_unique<BridgeComponent>(&commands_, &notifications_, options.freqHz, options.imports, options.typeSources);
 
     sen::kernel::KernelConfig::ComponentToLoad toLoad;
     toLoad.component.instance = component_.get();
@@ -112,6 +112,11 @@ void SenRuntime::stop()
 const sen::CustomTypeRegistry* SenRuntime::getImportedTypes() const noexcept
 {
   return component_ ? component_->getImportedTypes() : nullptr;
+}
+
+const sen::CustomTypeRegistry* SenRuntime::getKernelTypes() const noexcept
+{
+  return component_ ? component_->getKernelTypes() : nullptr;
 }
 
 }  // namespace godot_sen

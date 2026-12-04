@@ -28,6 +28,10 @@ public:
 /// A Dictionary describing a Sen type (kind, name, fields, enums, ...).
 [[nodiscard]] godot::Dictionary describeType(const sen::Type& type, bool recursive = true);
 
+/// One line per type node (path, kind, name, hash and the details that feed the hash), recursively, each type
+/// expanded once. Meant for diffing two definitions of the same type.
+[[nodiscard]] godot::String typeSignature(const sen::Type& type);
+
 /// Short human-readable name of a type ("f32", "pkg.MyStruct", "sequence<u8>").
 [[nodiscard]] godot::String typeName(const sen::Type& type);
 

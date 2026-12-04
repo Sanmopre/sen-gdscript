@@ -106,6 +106,28 @@ bool SenObject::is_a(const String& qualifiedClassName) const
   return cls_ && (*cls_)->isSameOrInheritsFrom(sd(qualifiedClassName));
 }
 
+int64_t SenObject::get_class_hash(const String& qualifiedClassName) const
+{
+  if (!cls_)
+  {
+    return 0;
+  }
+  const auto wanted = sd(qualifiedClassName);
+  std::vector<const sen::ClassType*> queue {cls_->type()};
+  for (size_t i = 0; i < queue.size(); ++i)
+  {
+    if (wanted.empty() || queue[i]->getQualifiedName() == wanted)
+    {
+      return static_cast<int64_t>(queue[i]->getHash().get());
+    }
+    for (const auto& p: queue[i]->getParents())
+    {
+      queue.push_back(p.type());
+    }
+  }
+  return 0;
+}
+
 PackedStringArray SenObject::get_class_lineage() const
 {
   PackedStringArray out;
@@ -338,6 +360,7 @@ void SenObject::_bind_methods()
   ClassDB::bind_method(D_METHOD("is_valid"), &SenObject::is_valid);
   ClassDB::bind_method(D_METHOD("is_a", "qualified_class_name"), &SenObject::is_a);
   ClassDB::bind_method(D_METHOD("get_class_lineage"), &SenObject::get_class_lineage);
+  ClassDB::bind_method(D_METHOD("get_class_hash", "qualified_class"), &SenObject::get_class_hash, DEFVAL(String()));
   ClassDB::bind_method(D_METHOD("get_property", "name"), &SenObject::get_property);
   ClassDB::bind_method(D_METHOD("get_properties"), &SenObject::get_properties);
   ClassDB::bind_method(D_METHOD("has_property", "name"), &SenObject::has_property);

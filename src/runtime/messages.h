@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -40,7 +41,46 @@ struct CmdInvoke
   sen::VarList args;
 };
 
-using Command = std::variant<CmdOpen, CmdClose, CmdInvoke>;
+// --- publishing (objects implemented in GDScript). localKey is assigned by Godot.
+
+struct CmdPublish
+{
+  int64_t localKey;
+  std::string bus;  // session.bus
+  sen::ConstTypeHandle<sen::ClassType> cls;
+  std::string name;
+  sen::VarMap values;  // initial values (static properties are mandatory)
+};
+
+struct CmdUnpublish
+{
+  int64_t localKey;
+};
+
+struct CmdSetNext
+{
+  int64_t localKey;
+  std::vector<std::pair<std::string, sen::Var>> values;  // in the order they were set
+};
+
+struct CmdEmitEvent
+{
+  int64_t localKey;
+  std::string event;
+  sen::VarList args;
+  bool now = false;
+};
+
+struct CmdMethodReply
+{
+  int64_t callId;
+  bool ok = true;
+  sen::Var result;  // the return value (methods), or the accepted value (checked properties)
+  std::string error;
+};
+
+using Command =
+  std::variant<CmdOpen, CmdClose, CmdInvoke, CmdPublish, CmdUnpublish, CmdSetNext, CmdEmitEvent, CmdMethodReply>;
 
 // ---------------------------------------------------------------------------------------------
 // Sen -> Godot
@@ -90,6 +130,44 @@ struct NtfSubscriptionError
   std::string error;
 };
 
+struct NtfPublished
+{
+  int64_t localKey;
+  ObjectKey objectId;
+};
+
+struct NtfPublishFailed
+{
+  int64_t localKey;
+  std::string error;
+};
+
+/// A call to a published object (or a write to one of its checked properties) that GDScript must answer
+/// with CmdMethodReply{callId}.
+struct NtfMethodCall
+{
+  int64_t localKey;
+  int64_t callId;
+  std::string member;   // method name, or property name when isCheckedSet
+  bool isCheckedSet = false;
+  sen::VarList args;    // arguments, or {proposed value}
+};
+
+/// A writable property of a published object was set from outside (and accepted).
+struct NtfRemoteSet
+{
+  int64_t localKey;
+  std::string property;
+  sen::Var value;
+};
+
+/// A command for a published object failed (bad value, unknown member, ...).
+struct NtfLocalError
+{
+  int64_t localKey;
+  std::string error;
+};
+
 struct NtfLog
 {
   int level;  // 0 info, 1 warning, 2 error
@@ -102,6 +180,11 @@ using Notification = std::variant<NtfObjectAdded,
                                   NtfEvent,
                                   NtfCallDone,
                                   NtfSubscriptionError,
+                                  NtfPublished,
+                                  NtfPublishFailed,
+                                  NtfMethodCall,
+                                  NtfRemoteSet,
+                                  NtfLocalError,
                                   NtfLog>;
 
 // ---------------------------------------------------------------------------------------------

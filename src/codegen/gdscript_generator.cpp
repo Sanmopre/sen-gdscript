@@ -384,6 +384,23 @@ void GDScriptGenerator::indexTypeSet(const sen::lang::TypeSet& set)
       registryClasses_[std::string(type.getQualifiedName())] = pkgClass + "." + name;
     }
   }
+  // the bases for implementing classes in GDScript, named after their proxy ("Foo" -> "FooBase")
+  for (const auto& handle: set.types)
+  {
+    if (!handle->isClassType())
+    {
+      continue;
+    }
+    const std::string qn(handle->getQualifiedName());
+    std::string name = refs_[qn].inner + "Base";
+    while (used.count(name) != 0 || gdKeywords().count(name) != 0 ||
+           (options_.isReservedClassName && options_.isReservedClassName(name)))
+    {
+      name += "_";
+    }
+    used.insert(name);
+    localBases_[qn] = TypeRef {pkgClass, name};
+  }
 }
 
 std::vector<GeneratedFile> GDScriptGenerator::generate(const sen::lang::TypeSetContext& context)
@@ -443,6 +460,13 @@ std::vector<GeneratedFile> GDScriptGenerator::generate(const sen::lang::TypeSetC
     out += "\t\"" + escape(qn) + "\": [\"" + options_.resPrefix + "/" + fileOfPkg[pkg] + "\", \"" +
            loc.substr(dot + 1) + "\"],\n";
   }
+  out += "}\n\n## qualified Sen class name -> [script path, inner base class to implement it in GDScript]\n";
+  out += "const BASES := {\n";
+  for (const auto& [qn, ref]: localBases_)
+  {
+    out += "\t\"" + escape(qn) + "\": [\"" + options_.resPrefix + "/" + fileOfPkg[ref.pkgClass] + "\", \"" + ref.inner +
+           "\"],\n";
+  }
   out += "}\n\n## qualified Sen struct/enum/variant name -> [script path, inner name]\nconst TYPES := {\n";
   for (const auto& [qn, ref]: refs_)
   {
@@ -478,6 +502,14 @@ static func wrap(obj: SenObject) -> SenObjectProxy:
 		if proxy != null:
 			return proxy.new(obj)
 	return SenObjectProxy.new(obj)
+
+## The generated base class for implementing a Sen class in GDScript (extend it), or null.
+static func base_class(qualified_name: String) -> Variant:
+	var entry = BASES.get(qualified_name)
+	if entry == null:
+		return null
+	var script: Script = load(entry[0])
+	return script.get_script_constant_map().get(entry[1]) if script != null else null
 
 ## Builds a typed struct instance from a plain Dictionary (as delivered by SenObject).
 static func make_struct(qualified_name: String, value: Dictionary) -> Variant:
@@ -529,6 +561,7 @@ GeneratedFile GDScriptGenerator::generateTypeSet(const sen::lang::TypeSet& set)
     else if (const auto* c = type.asClassType())
     {
       emitClass(out, *c);
+      emitLocalBase(out, *c);
     }
     else
     {
@@ -914,6 +947,136 @@ void GDScriptGenerator::emitClass(std::string& out, const sen::ClassType& type)
     out += ")\n";
   }
   out += "\t\t\t_: super(name, args)\n\n";
+}
+
+std::string GDScriptGenerator::localBaseRef(const sen::ClassType& type) const
+{
+  auto itr = localBases_.find(std::string(type.getQualifiedName()));
+  return itr == localBases_.end() ? std::string() : itr->second.pkgClass + "." + itr->second.inner;
+}
+
+void GDScriptGenerator::emitLocalBase(std::string& out, const sen::ClassType& type)
+{
+  const auto selfItr = localBases_.find(std::string(type.getQualifiedName()));
+  if (selfItr == localBases_.end())
+  {
+    return;
+  }
+  const auto& name = selfItr->second.inner;
+  const auto& names = namesFor(type);
+  const std::string base = names.baseType != nullptr ? localBaseRef(*names.baseType) : std::string();
+  const auto& inheritedProps = names.inheritedProps;
+  const auto& inheritedMethods = names.inheritedMethods;
+  const auto& inheritedEvents = names.inheritedEvents;
+  auto propNames = names.props;
+  auto methodNames = names.methods;
+  auto eventNames = names.events;
+  const std::string qn(type.getQualifiedName());
+
+  out += "## Base for implementing Sen class `" + qn + "` in GDScript and publishing it.\n";
+  out += "## Extend it, override the `_<method>` functions (return the result, or `fail(\"why\")`; `await` is allowed),\n";
+  out += "## then: `Sen.publish(\"session.bus\", MyImpl.new(\"name\").sen_local, {static values})`, or `obj.publish(bus)`.\n";
+  if (type.isAbstract() || type.isInterface())
+  {
+    out += "## `" + qn + "` is abstract: publish a subclass of it.\n";
+  }
+  out += "class " + name + " extends " + (base.empty() ? std::string("SenLocalObjectBase") : base) + ":\n";
+  out += "\tfunc get_sen_class() -> String:\n\t\treturn \"" + escape(qn) + "\"\n\n";
+
+  std::vector<std::string> binds;
+
+  // properties: typed accessors (writes go out with the next commit)
+  for (const auto& p: type.getProperties(sen::ClassType::SearchMode::includeParents))
+  {
+    const std::string n(p->getName());
+    if (inheritedProps.count(n) != 0)
+    {
+      continue;
+    }
+    const auto hint = typeHint(*p->getType());
+    out += doc(p->getDescription(), "\t");
+    out += "\tvar " + propNames[n] + (hint.empty() ? "" : ": " + hint) + ":\n";
+    out += "\t\tget:\n\t\t\treturn " + fromPlain(*p->getType(), "_get_prop(&\"" + escape(n) + "\")") + "\n";
+    out += "\t\tset(value):\n\t\t\t_set_prop(&\"" + escape(n) + "\", value)\n\n";
+    if (p->getCheckedSet() && p->getCategory() == sen::PropertyCategory::dynamicRW)
+    {
+      const auto fn = memberName("_accept_" + n);
+      out += "\t## Validates a write to `" + n + "` from outside: return true to accept, false or a message to refuse.\n";
+      out += "\tfunc " + fn + "(value" + (hint.empty() ? "" : ": " + hint) + ") -> Variant:\n\t\treturn true\n\n";
+      out += "\tfunc _sen_check_" + propNames[n] + "(value: Variant) -> Variant:\n\t\treturn " + fn + "(" +
+             fromPlain(*p->getType(), "value") + ")\n\n";
+      binds.push_back("\t\tsen_local.set_validator(&\"" + escape(n) + "\", _sen_check_" + propNames[n] + ")\n");
+    }
+  }
+
+  // events
+  for (const auto& e: type.getEvents(sen::ClassType::SearchMode::includeParents))
+  {
+    const std::string n(e->getName());
+    if (eventNames.count(n) == 0 || inheritedEvents.count(n) != 0)
+    {
+      continue;
+    }
+    out += doc(e->getDescription(), "\t");
+    out += "\t## Emits `" + n + "`: with the next commit (to everyone), or `now` (local listeners only).\n";
+    out += "\tfunc emit_" + eventNames[n] + "(";
+    std::set<std::string> argUsed {"now"};
+    std::vector<std::string> args;
+    for (const auto& a: e->getArgs())
+    {
+      const auto hint = typeHint(*a.type);
+      args.push_back(claim(memberName(a.name), argUsed));
+      out += args.back() + (hint.empty() ? "" : ": " + hint) + ", ";
+    }
+    out += "now := false) -> void:\n\t\t_emit(&\"" + escape(n) + "\", [";
+    for (size_t i = 0; i < args.size(); ++i)
+    {
+      out += (i == 0 ? "" : ", ") + args[i];
+    }
+    out += "], now)\n\n";
+  }
+
+  // methods: virtuals to override + the dispatcher bound to the object
+  for (const auto& m: type.getMethods(sen::ClassType::SearchMode::includeParents))
+  {
+    const std::string n(m->getName());
+    if (methodNames.count(n) == 0 || inheritedMethods.count(n) != 0)
+    {
+      continue;
+    }
+    out += doc(m->getDescription(), "\t");
+    const auto ret = typeHint(*m->getReturnType());
+    out += "\t## Override to implement `" + n + "`" +
+           (m->getReturnType()->isVoidType() ? std::string(".") : " (return " + (ret.empty() ? "a value" : ret) + ").") +
+           "\n";
+    out += "\tfunc _" + methodNames[n] + "(";
+    std::set<std::string> argUsed;
+    std::vector<std::string> conv;
+    size_t i = 0;
+    for (const auto& a: m->getArgs())
+    {
+      const auto hint = typeHint(*a.type);
+      out += std::string(i == 0 ? "" : ", ") + claim(memberName(a.name), argUsed) + (hint.empty() ? "" : ": " + hint);
+      conv.push_back(fromPlain(*a.type, "req.args[" + std::to_string(i) + "]"));
+      ++i;
+    }
+    out += "):\n\t\treturn NOT_IMPLEMENTED\n\n";
+    out += "\tfunc _sen_call_" + methodNames[n] + "(req: SenMethodRequest) -> void:\n";
+    out += "\t\t_sen_answer(req, await _" + methodNames[n] + "(";
+    for (size_t j = 0; j < conv.size(); ++j)
+    {
+      out += (j == 0 ? "" : ", ") + conv[j];
+    }
+    out += "))\n\n";
+    binds.push_back("\t\tsen_local.implement(&\"" + escape(n) + "\", _sen_call_" + methodNames[n] + ")\n");
+  }
+
+  out += "\tfunc _sen_bind() -> void:\n\t\tsuper()\n";
+  for (const auto& b: binds)
+  {
+    out += b;
+  }
+  out += "\n";
 }
 
 }  // namespace godot_sen
