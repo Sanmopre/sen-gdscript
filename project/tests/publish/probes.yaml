@@ -1,0 +1,11 @@
+# Several objects in one file, as in a Sen kernel config: load_yaml picks the entry by name (or else by class)
+objects:
+  - class: pubtest.Probe
+    name: first
+    count: 1
+    mode: idle
+  - class: pubtest.Probe
+    name: second
+    count: 2
+    mode: failed
+    where: {x: 10, y: 20}

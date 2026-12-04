@@ -13,6 +13,17 @@
 ##   var calc := MyCalc.new("myCalc")
 ##   calc.publish("my.tutorial", {"model": "godot"})   # static properties are given here
 ##
+## Or with the name, bus and property values (static ones included) from a YAML file, parsed by Sen:
+##
+##   var calc := MyCalc.new("", "res://objects/calc.yaml")
+##   calc.publish()                                     # on the file's "bus"
+##
+##   # calc.yaml
+##   name: myCalc
+##   bus: my.tutorial
+##   model: godot              # property values: enumerators by name, structs as maps, sequences as lists
+##   current: 0.5
+##
 ## Method overrides may `await`: the caller gets the answer when the function returns.
 class_name SenLocalObjectBase
 extends RefCounted
@@ -41,7 +52,8 @@ class Failure:
 var sen_local: SenLocalObject
 
 
-func _init(object_name := "") -> void:
+## `yaml`: a file with the object's name, bus and property values (see load_yaml).
+func _init(object_name := "", yaml := "") -> void:
 	sen_local = SenLocalObject.create(get_sen_class(), object_name)
 	# method callables do not keep this object alive (no reference cycle through sen_local)
 	sen_local.published.connect(_sen_on_published)
@@ -50,6 +62,16 @@ func _init(object_name := "") -> void:
 	sen_local.property_set_remotely.connect(_sen_on_remote_set)
 	sen_local.error.connect(_sen_on_error)
 	_sen_bind()
+	if yaml != "":
+		load_yaml(yaml)
+
+
+## Fills the object from a YAML file, parsed by Sen's YAML loader (includes resolved). Keys are property names
+## (static ones included), plus the optional "name" (used if the object has none yet), "class" (must match) and
+## "bus" (used by publish() when no bus is given). A file with an "objects" list, as in a Sen kernel config, gives
+## the entry whose name (or else class) matches. Nothing changes if the file has an error.
+func load_yaml(path: String) -> Error:
+	return sen_local.load_yaml(path)
 
 
 ## Qualified Sen class (overridden by the generated bases).
@@ -57,9 +79,14 @@ func get_sen_class() -> String:
 	return ""
 
 
-## Publishes on `bus` ("session.bus"). `values` gives static properties (and initial values).
-## Uses the "Sen" autoload unless `client` is given.
-func publish(bus: String, values := {}, client: SenClient = null) -> Error:
+## Publishes on `bus` ("session.bus"; "" = the bus from load_yaml). `values` gives static properties (and initial
+## values). Uses the "Sen" autoload unless `client` is given.
+func publish(bus := "", values := {}, client: SenClient = null) -> Error:
+	if bus == "":
+		bus = sen_local.get_yaml_bus()
+	if bus == "":
+		push_error("Sen: no bus to publish %s on (give one, or a \"bus\" in its YAML)" % get_object_name())
+		return ERR_INVALID_PARAMETER
 	if client == null:
 		var tree := Engine.get_main_loop() as SceneTree
 		client = tree.root.get_node_or_null("Sen") as SenClient if tree else null

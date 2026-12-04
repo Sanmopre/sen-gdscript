@@ -4,15 +4,21 @@
 #include "convert/var_convert.h"
 #include "runtime/scripted_object.h"
 
+#include "sen/core/io/util.h"
 #include "sen/core/meta/event.h"
 #include "sen/core/meta/method.h"
 #include "sen/core/meta/property.h"
+#include "sen/kernel/bootloader.h"
 
+#include <godot_cpp/classes/file_access.hpp>
+#include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/object.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
 #include <atomic>
+#include <filesystem>
+#include <tuple>
 
 using namespace godot;
 
@@ -33,6 +39,38 @@ bool isStatic(const sen::Property* p)
 {
   return p->getCategory() == sen::PropertyCategory::staticRO || p->getCategory() == sen::PropertyCategory::staticRW;
 }
+
+/// Parses a YAML file with Sen's loader. res:// and user:// paths are read through FileAccess (so they also work
+/// from a .pck); includes are resolved relative to the file's folder on disk, when it has one.
+bool readYaml(const String& path, sen::VarMap& out, String& error)
+{
+  Ref<FileAccess> f = FileAccess::open(path, FileAccess::READ);
+  if (f.is_null())
+  {
+    error = "cannot open " + path;
+    return false;
+  }
+  const String text = f->get_as_text();
+  const String disk = ProjectSettings::get_singleton()->globalize_path(path);
+  try
+  {
+    out = sen::kernel::getConfigAsVarFromYaml(sd(text), std::filesystem::path(disk.utf8().get_data()));
+    return true;
+  }
+  catch (const std::exception& e)
+  {
+    error = "invalid YAML in " + path + ": " + String(e.what());
+    return false;
+  }
+}
+
+const sen::Var* findKey(const sen::VarMap& map, const char* key)
+{
+  auto it = map.find(key);
+  return it == map.end() ? nullptr : &it->second;
+}
+
+std::string stringOf(const sen::Var& v) { return v.holds<std::string>() ? v.get<std::string>() : std::string(); }
 }  // namespace
 
 // -------------------------------------------------------------------------------------------------
@@ -348,6 +386,139 @@ String SenLocalObject::prepareForPublish(SenClient* c, sen::ConstTypeHandle<sen:
   return {};
 }
 
+Variant SenLocalObject::read_yaml(const String& path)
+{
+  sen::VarMap map;
+  String error;
+  if (!readYaml(path, map, error))
+  {
+    UtilityFunctions::push_error("Sen: ", error);
+    return {};
+  }
+  return toVariant(sen::Var(map), nullptr);
+}
+
+Error SenLocalObject::load_yaml(const String& path)
+{
+  if (state_ != State::idle)
+  {
+    UtilityFunctions::push_error("Sen: load_yaml(", path, "): the object is already published");
+    return ERR_ALREADY_IN_USE;
+  }
+  sen::VarMap file;
+  String error;
+  if (!readYaml(path, file, error))
+  {
+    UtilityFunctions::push_error("Sen: ", error);
+    return ERR_PARSE_ERROR;
+  }
+
+  // A kernel-config style file: pick our entry from "objects"
+  const sen::VarMap* entry = &file;
+  if (const auto* objects = findKey(file, "objects"); objects != nullptr && objects->holds<sen::VarList>())
+  {
+    const sen::VarMap* byClass = nullptr;
+    entry = nullptr;
+    for (const auto& item: objects->get<sen::VarList>())
+    {
+      if (!item.holds<sen::VarMap>())
+      {
+        continue;
+      }
+      const auto& m = item.get<sen::VarMap>();
+      const auto* n = findKey(m, "name");
+      const auto* c = findKey(m, "class");
+      if (!name_.is_empty() && n != nullptr && gd(stringOf(*n)) == name_)
+      {
+        entry = &m;
+        break;
+      }
+      if (byClass == nullptr && c != nullptr && gd(stringOf(*c)) == className_ && (name_.is_empty() || n == nullptr))
+      {
+        byClass = &m;
+      }
+    }
+    entry = entry != nullptr ? entry : byClass;
+    if (entry == nullptr)
+    {
+      UtilityFunctions::push_error("Sen: ", path, " has no object named '", name_, "' or of class ", className_);
+      return ERR_DOES_NOT_EXIST;
+    }
+  }
+
+  if (!cls_)
+  {
+    resolveClass();
+  }
+  if (!cls_)
+  {
+    UtilityFunctions::push_error("Sen: load_yaml(", path, "): class ", className_,
+                                 " is not known (is the kernel running with its types?)");
+    return ERR_UNCONFIGURED;
+  }
+
+  // Check everything first: the object is only changed if the whole file is valid
+  std::vector<std::pair<String, Variant>> values;
+  String newName = name_;
+  String bus;
+  for (const auto& [key, value]: *entry)
+  {
+    const auto* prop = (*cls_)->searchPropertyByName(key);
+    if (prop == nullptr)
+    {
+      if (key == "name")
+      {
+        if (name_.is_empty())
+        {
+          newName = gd(stringOf(value));
+        }
+        continue;
+      }
+      if (key == "class")
+      {
+        if (gd(stringOf(value)) != className_)
+        {
+          UtilityFunctions::push_error("Sen: ", path, " is for class ", gd(stringOf(value)), ", not ", className_);
+          return ERR_INVALID_DATA;
+        }
+        continue;
+      }
+      if (key == "bus")
+      {
+        bus = gd(stringOf(value));
+        continue;
+      }
+      UtilityFunctions::push_error("Sen: ", path, ": class ", className_, " has no property '", gd(key), "'");
+      return ERR_INVALID_DATA;
+    }
+    sen::Var v = value;
+    if (auto adapted = sen::impl::adaptVariant(*prop->getType(), v); adapted.isError())
+    {
+      UtilityFunctions::push_error("Sen: ", path, ": invalid value for property '", gd(key), "': ",
+                                   gd(adapted.getError()));
+      return ERR_INVALID_DATA;
+    }
+    Variant gv = toVariant(v, prop->getType().type());
+    try
+    {
+      std::ignore = fromVariant(gv, *prop->getType());  // what set_property checks
+    }
+    catch (const std::exception& e)
+    {
+      UtilityFunctions::push_error("Sen: ", path, ": invalid value for property '", gd(key), "': ", e.what());
+      return ERR_INVALID_DATA;
+    }
+    values.emplace_back(gd(key), gv);
+  }
+  name_ = newName;
+  yamlBus_ = bus;
+  for (const auto& [key, value]: values)
+  {
+    props_[StringName(key)] = value;
+  }
+  return OK;
+}
+
 void SenLocalObject::onPublished(uint32_t objectId)
 {
   objectId_ = objectId;
@@ -546,6 +717,9 @@ void SenLocalObject::_bind_methods()
   ClassDB::bind_method(D_METHOD("implement", "method", "handler"), &SenLocalObject::implement);
   ClassDB::bind_method(D_METHOD("set_validator", "property", "validator"), &SenLocalObject::set_validator);
   ClassDB::bind_method(D_METHOD("unpublish"), &SenLocalObject::unpublish);
+  ClassDB::bind_method(D_METHOD("load_yaml", "path"), &SenLocalObject::load_yaml);
+  ClassDB::bind_method(D_METHOD("get_yaml_bus"), &SenLocalObject::get_yaml_bus);
+  ClassDB::bind_static_method("SenLocalObject", D_METHOD("read_yaml", "path"), &SenLocalObject::read_yaml);
   ClassDB::bind_method(D_METHOD("describe"), &SenLocalObject::describe);
   ClassDB::bind_method(D_METHOD("get_class_lineage"), &SenLocalObject::get_class_lineage);
 
