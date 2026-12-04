@@ -1,7 +1,8 @@
 # sen-gdscript
 
 Use [Sen](https://github.com/airbus/sen) objects from Godot 4.7: discover them, read their properties, receive their
-events and call their methods from GDScript. You can also generate typed GDScript from Sen STL or HLA FOM files.
+events and call their methods from GDScript. You can also **publish objects implemented in GDScript** (properties,
+methods, events) and generate typed GDScript from Sen STL or HLA FOM files.
 
 A GDExtension runs a Sen kernel **inside the Godot process**, so Godot is a normal participant on the Sen bus
 (through `ether`). Every value goes through Sen's runtime type information, so the extension never has to be
@@ -38,7 +39,7 @@ Keep only one Sen version on `PATH`, or none.
 
 | Path | Contents |
 |---|---|
-| `src/` | The C++ extension. `runtime/` holds the embedded kernel and bridge component, `convert/` converts Sen values to Godot values and back, `api/` holds the GDScript classes, and `codegen/` the STL/FOM → GDScript generator. |
+| `src/` | The C++ extension. `runtime/` holds the embedded kernel and bridge component, the runtime type loader and the objects published from GDScript (`scripted_object`), `convert/` converts Sen values to Godot values and back, `api/` holds the GDScript classes, and `codegen/` the STL/FOM → GDScript generator. |
 | `extern/godot-cpp` | godot-cpp, as a submodule. |
 | `project/addons/godot_sen/` | **The addon.** It contains the `.gdextension` file, the editor plugin (the Sen dock and Project Settings), the `Sen` autoload, the base classes that generated code uses, and the headless tools. Copy this folder into your own project. |
 | `project/demo/` | A live object browser: a method-call panel, an event log, and a shapes canvas. |
@@ -164,6 +165,150 @@ if aircraft is SenRprPhysicalV20.Aircraft:
 Names that clash with Godot classes or GDScript keywords get a `_` suffix (`shapes.Color` → `SenShapes.Color_`).
 Generate each package into one output folder only.
 
+## Publishing objects from GDScript
+
+GDScript can implement Sen classes and publish objects on a bus, with the same controls as a C++ implementation:
+properties (committed together and sent to the network), events (`onCommit` or `now`), methods (answered at once or
+after an `await`), writable and checked properties. No C++ and no compiled Sen package are needed. The classes come
+from the same STL / FOM files the generator uses, parsed when the kernel starts.
+
+**Types.** With **Project Settings → `sen/publish/runtime_types`** on (the default), the `Sen` autoload loads the
+generator's inputs (`sen/codegen/*`) at startup. A `SenClient` you create yourself takes them in `stl_files`,
+`stl_include_paths`, `fom_dirs`, `fom_mappings` and `codegen_settings`. Checked properties and deferred methods come
+from Sen codegen settings files (`sen/codegen/settings_files`, the same JSON `sen gen` uses).
+Types loaded this way get exactly the hashes compiled Sen packages give them (quantities and aliases are normalised as
+the C++ generator does), so C++ peers that use compiled packages see the same classes. A type that is already known,
+for example from an imported package, is kept. The full RPR FOM (959 types) takes about 0.3 s to load.
+
+**Typed (generated).** For every class the generator writes a `<Class>Base` next to the proxy. Extend it and override
+the `_<method>` functions:
+
+```gdscript
+class_name MyCalc extends SenCalculator.CalculatorBase
+
+func _add(a: float, b: float) -> float:
+    current = a + b                       # typed property; published with the next commit
+    return a + b
+
+func _divide(a: float, b: float):
+    if b == 0.0:
+        emit_divisionByZero()             # one emit_<event>(args..., now := false) per event
+        return fail("division by zero")   # the caller gets this error
+    return a / b
+
+func _divideByCurrent(a: float):
+    await Engine.get_main_loop().create_timer(0.5).timeout   # the caller waits for the answer
+    return a / current
+
+func _accept_limit(value: float) -> Variant:     # generated only for checked properties
+    return true if value <= 100.0 else "limit must be <= 100"
+```
+
+```gdscript
+var calc := MyCalc.new("myCalc")
+calc.publish("my.tutorial", {"model": "godot"})  # static properties are given here
+calc.property_set_remotely.connect(func(p, v): print(p, " := ", v))
+...
+calc.unpublish()
+```
+
+Methods you don't override fail with "not implemented". The registry also has `base_class("pkg.Class")`.
+An RPR entity is published the same way (`extends SenRprPhysicalV20.AircraftBase`; its static `entityIdentifier` and
+`alternateEntityType` go in `publish()`).
+
+**Untyped.** `SenLocalObject` is the object underneath, usable on its own:
+
+```gdscript
+var probe := SenLocalObject.create("pubtest.Probe", "probe1")
+probe.set_property("count", 7)                          # or probe.count = 7
+probe.implement("add", func(req: SenMethodRequest): return req.args[0] + req.args[1])
+probe.implement("slow", func(req: SenMethodRequest):
+    await get_tree().create_timer(1.0).timeout
+    req.reply(42))                                      # or req.fail("why")
+probe.set_validator("limit", func(v): return v <= 100.0)  # checked property
+Sen.publish("my.bus", probe, {"label": "static value"})
+probe.emit_event("pinged", [3, {"x": 1.0, "y": 2.0}])   # with the next commit; emit_event(..., true) = Emit::now
+```
+
+How it behaves:
+
+- Property values set in one frame are sent to the kernel together at the start of the next frame, so they land in
+  the same Sen commit. Commits happen on the bridge thread at `sen/config/frequency_hz`.
+- Calls from other components or processes reach GDScript on the main thread. A handler answers with its return
+  value, `req.reply()` / `req.fail()`, or later after an `await`. A request nobody answers fails when it is freed.
+- Unpublishing (or stopping the kernel) fails the calls still waiting for an answer.
+- `Emit::now` events go only to listeners in the same process, as in Sen's C++ API.
+- Lambdas given to `implement()` that capture the object keep it alive (a reference cycle). The generated bases use
+  method callables, which don't.
+- Measured: 200 objects × 3 properties changed every frame cost about 1 ms of GDScript per frame. A consumer in
+  another process received all ~36,000 changes/s (60 Hz commits) with a median delay of 32 ms.
+
+**Exported games.** The generator also copies its inputs into `<output folder>/sen_sources/` (with a `sources.cfg`).
+In an exported game, or when the original files are missing, the autoload extracts them to `user://sen_sources/` and
+loads the types from there. Add `*.stl, *.xml, *.json, *.cfg` to the export preset's **Filters to export non-resource
+files**.
+
+### How it works (and why it is possible without C++)
+
+In Sen, a class is normally implemented in C++: `sen gen` turns the STL/FOM into a C++ base class, you derive from it,
+compile a package and load it into a kernel. Publishing from GDScript works without that step because of three
+properties of Sen:
+
+**1. The C++ generator only reads runtime type information.** `sen gen` parses STL/FOM files into
+`sen::Type` objects (`ClassType`, `StructType`, `QuantityType`, …) and then prints C++ from them. The parsers are part
+of the Sen libraries, so the extension runs them itself when the kernel starts (`runtime/type_loader`) and registers
+the resulting types in the kernel's type registry, exactly where a compiled package would put them.
+
+A type's hash is computed from its structure, not from the code that defines it, so a type built at runtime gets the
+same hash as the compiled one, provided it is built the same way. The STL parser leaves two things in a different
+form from what the C++ generator produces, so `canonicalizeTypes` normalises them before registering:
+
+- quantities without explicit bounds get `numeric_limits<T>::lowest()/max()` as min/max, as the generated C++ does;
+- aliases are resolved to the type they name (compiled code never sees the alias).
+
+After that, compiled vs runtime hashes are identical for every type tested (the calculator/shapes examples and the
+RPR FOM classes seen in real recordings), which is what lets C++ peers that use compiled packages accept GDScript
+objects as instances of their classes. Types that are already registered (for example by an imported package) are
+kept as they are.
+
+**2. Every Sen object is a `NativeObject` behind a small set of virtual hooks.** The C++ that `sen gen` writes for a
+class is mostly glue: it overrides a fixed set of `NativeObject` hooks (`SEN_IMPL_GEN_NATIVE_MEMBERS`) to read and
+write properties, serialise changes at commit, dispatch incoming calls and describe events. Nothing in those hooks
+needs to know the class at compile time, so `runtime/scripted_object` implements them once, generically, from the
+`ClassType` reflection data:
+
+- property values are stored as `sen::Var`, double-buffered (current / next) like generated code, and serialised with
+  Sen's own `writeToStream` for the property's type and transport (confirmed, unicast, multicast);
+- at commit (on the kernel thread, under the object's lock) changed values become current, change notifications go
+  out, and events emitted `onCommit` are queued to the bus; `now` events only go to local listeners, as in C++;
+- incoming calls arrive as Sen call forwarders, which may be answered later. Getters are answered at once from the
+  current value; setters of writable properties are applied (or, for checked properties, first sent to GDScript for
+  validation); methods are "parked" and sent to GDScript, and the forwarder runs when GDScript replies.
+
+**3. The kernel builds proxies through factories stored in the class.** For a class to be discovered locally or
+remotely, the kernel asks its `ClassType` for proxy makers, which compiled packages provide. `runtime/class_builder`
+rebuilds every runtime class with makers of its own: a generic remote object (from Sen's kernel) for objects in other
+processes, and a proxy over `ScriptedObject` for local ones. Makers are not part of the hash, so the class stays
+identical on the wire. This is also what lets Godot consume runtime-loaded classes that no compiled package defines.
+
+**Threads.** The kernel runs on its own threads and GDScript on Godot's main thread; they never touch each other's
+data. GDScript sends commands (publish, property values, events, call replies) through a queue that the bridge
+component drains every kernel cycle; the kernel sends notifications back (published, incoming call, remote set,
+errors) that `SenClient` turns into signals on the main thread. Property values set during one frame are sent in one
+batch, so they land in the same Sen commit.
+
+```
+ GDScript (main thread)                     Sen kernel (bridge component thread)
+ MyCalc / SenLocalObject  ──commands──►     ScriptedObject : NativeObject ──► bus ──► other components / processes
+   _add(), current = …                        commit, serialise, call forwarders
+   signals, req.reply() ◄──notifications──    parked calls, remote sets
+```
+
+**Typed layer.** The generated `<Class>Base` classes are plain GDScript on top of `SenLocalObject`: typed property
+accessors, one `emit_<event>()` per event, and a `_sen_bind()` that registers each `_<method>` override (and each
+`_accept_<property>` check) as the handler for that member. A method that `await`s returns a function state, which
+the extension treats as "answer later".
+
 ## Tests
 
 Set `GODOT` (the Godot 4.7 executable) and `SEN_RELEASE_DIR`, then run the scripts from Git Bash:
@@ -173,7 +318,9 @@ test-env/build.bat                     # once: build the shapes + calculators pa
 tools/gen_examples.sh                  # generate + compile-check res://sen_types/examples
 tools/test_live.sh                     # producer over ether; covers discovery, properties, events, calls, setters, typed proxies
 tools/gen_fom.sh fom/rpr fom/netn --mapping fom/mapping/mapping.xml   # generate + compile-check FOM types
-tools/test_replay.sh path/to/recording # replays a recording (a400: rpr.Aircraft + rpr.Expendables on ig.result)
+tools/test_replay.sh path/to/recording [--fom=<FOM dir>]  # replays a recording (a400: rpr.Aircraft + rpr.Expendables on ig.result); --fom also loads the FOM at runtime
+tools/test_publish_live.sh             # publishing from GDScript: in-process, across processes (consumer uses compiled packages), and typed (FOM_DIR=<FOM dir>)
+tools/test_type_hash.sh                # hashes: compiled vs runtime-loaded vs bundled vs remote (FOM_DIR + RECORDING add the RPR comparison)
 ```
 
 ## Notes
