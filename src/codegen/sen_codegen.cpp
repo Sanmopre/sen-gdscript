@@ -54,8 +54,17 @@ std::function<bool(const std::string&)> makeReservedCheck()
     Dictionary d = globals[i];
     names->insert(sd(String(d.get("class", ""))));
   }
+  // @GlobalScope enums (not in ClassDB): a type annotation with one of these names resolves to the enum
+  for (const char* globalEnum: {"Side", "Corner", "Orientation", "ClockDirection", "HorizontalAlignment",
+                                "VerticalAlignment", "InlineAlignment", "EulerOrder", "Key", "KeyModifierMask",
+                                "KeyLocation", "MouseButton", "MouseButtonMask", "JoyButton", "JoyAxis", "MIDIMessage",
+                                "Error", "PropertyHint", "PropertyUsageFlags", "MethodFlags"})
+  {
+    names->insert(globalEnum);
+  }
   for (const char* extra: {"Variant", "Object", "GDScript", "Callable", "Signal", "SenObject", "SenCall", "SenClient",
-                           "SenSubscription", "SenCodegen", "SenStruct", "SenObjectProxy"})
+                           "SenSubscription", "SenCodegen", "SenStruct", "SenObjectProxy", "SenLocalObject",
+                           "SenMethodRequest", "SenLocalObjectBase", "SenSources"})
   {
     names->insert(extra);
   }
