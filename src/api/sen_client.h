@@ -1,6 +1,7 @@
 #pragma once
 
 #include "api/sen_call.h"
+#include "api/sen_local_object.h"
 #include "api/sen_object.h"
 #include "api/sen_subscription.h"
 #include "runtime/sen_runtime.h"
@@ -40,6 +41,18 @@ public:
   godot::PackedStringArray get_library_paths() const { return libraryPaths_; }
   void set_run_in_editor(bool v) { runInEditor_ = v; }
   bool get_run_in_editor() const { return runInEditor_; }
+  // types loaded at runtime from STL / FOM files (to publish objects of those classes)
+  void set_stl_files(const godot::PackedStringArray& v) { stlFiles_ = v; }
+  godot::PackedStringArray get_stl_files() const { return stlFiles_; }
+  void set_stl_include_paths(const godot::PackedStringArray& v) { stlIncludes_ = v; }
+  godot::PackedStringArray get_stl_include_paths() const { return stlIncludes_; }
+  void set_fom_dirs(const godot::PackedStringArray& v) { fomDirs_ = v; }
+  godot::PackedStringArray get_fom_dirs() const { return fomDirs_; }
+  void set_fom_mappings(const godot::PackedStringArray& v) { fomMappings_ = v; }
+  godot::PackedStringArray get_fom_mappings() const { return fomMappings_; }
+  // Sen codegen settings JSON files ({"classes": {"pkg.Class": {"checkedProperties": [..], "deferredMethods": [..]}}})
+  void set_codegen_settings(const godot::PackedStringArray& v) { codegenSettings_ = v; }
+  godot::PackedStringArray get_codegen_settings() const { return codegenSettings_; }
 
   // --- API
   godot::Error start();
@@ -50,9 +63,20 @@ public:
   godot::Array get_objects() const;
   godot::Dictionary get_type(const godot::String& qualifiedName) const;
   godot::PackedStringArray list_types() const;
+  int64_t get_type_hash(const godot::String& qualifiedName) const;
+  godot::String get_type_signature(const godot::String& qualifiedName) const;
   void poll();
+  godot::Error publish(const godot::String& bus, const godot::Ref<SenLocalObject>& object,
+                       const godot::Dictionary& values = godot::Dictionary());
+  void unpublish(const godot::Ref<SenLocalObject>& object);
+  godot::Array get_published_objects() const;
 
   // --- internal
+  [[nodiscard]] static SenClient* getActive() { return active_; }
+  [[nodiscard]] sen::MaybeConstTypeHandle<sen::ClassType> findClass(const std::string& name) const;
+  void postCommand(Command&& cmd);
+  void flushLocalObject(SenLocalObject* object);
+  void unpublish(SenLocalObject* object);
   godot::Ref<SenCall> submitInvoke(SenObject* obj, std::string member, bool isSetter, sen::VarList args,
                                    const sen::Type* returnType);
   void closeSubscription(SenSubscription* sub);
@@ -86,6 +110,13 @@ private:
   void handle(NtfCallDone& n);
   void handle(NtfSubscriptionError& n);
   void handle(NtfLog& n);
+  void handle(NtfPublished& n);
+  void handle(NtfPublishFailed& n);
+  void handle(NtfMethodCall& n);
+  void handle(NtfRemoteSet& n);
+  void handle(NtfLocalError& n);
+  [[nodiscard]] SenLocalObject* findLocal(int64_t localKey) const;
+  [[nodiscard]] sen::MaybeConstTypeHandle<> findType(const std::string& name) const;
 
   godot::String configPath_;
   bool network_ = true;
@@ -94,6 +125,11 @@ private:
   godot::PackedStringArray libraryPaths_;
   bool autoStart_ = true;
   bool runInEditor_ = false;
+  godot::PackedStringArray stlFiles_;
+  godot::PackedStringArray stlIncludes_;
+  godot::PackedStringArray fomDirs_;
+  godot::PackedStringArray fomMappings_;
+  godot::PackedStringArray codegenSettings_;
 
   std::unique_ptr<SenRuntime> runtime_;
   int64_t nextSubId_ = 1;
@@ -102,6 +138,7 @@ private:
   godot::HashMap<uint32_t, ObjEntry> objects_;
   std::map<int64_t, PendingCall> pendingCalls_;
   std::map<std::string, sen::ConstTypeHandle<sen::ClassType>> seenClasses_;
+  godot::HashMap<int64_t, godot::Ref<SenLocalObject>> localObjects_;  // publishing or published
 
   static SenClient* active_;
 };

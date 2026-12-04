@@ -3,6 +3,7 @@
 
 #include "runtime/bridge_component.h"
 #include "runtime/messages.h"
+#include "runtime/type_loader.h"
 
 #include "sen/kernel/kernel.h"
 
@@ -20,6 +21,7 @@ struct RuntimeOptions
   double freqHz = 60.0;              // bridge component frequency
   std::vector<std::string> imports;  // Sen packages to import (for local types)
   std::string appName = "godot";
+  TypeSources typeSources;           // types loaded at runtime (STL / FOM), for publishing
 };
 
 class SenRuntime
@@ -37,6 +39,9 @@ public:
   [[nodiscard]] std::vector<Notification> takeNotifications() { return notifications_.take(); }
 
   [[nodiscard]] const sen::CustomTypeRegistry* getImportedTypes() const noexcept;
+
+  /// The kernel's type registry (native, imported and runtime-loaded types). Thread-safe lookups.
+  [[nodiscard]] const sen::CustomTypeRegistry* getKernelTypes() const noexcept;
 
   /// Adds a directory to the DLL search path (Windows) so Sen plugins/packages are found.
   static void addLibrarySearchDir(const std::string& dir);

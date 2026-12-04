@@ -3,6 +3,8 @@
 #pragma once
 
 #include "runtime/messages.h"
+#include "runtime/scripted_object.h"
+#include "runtime/type_loader.h"
 
 #include "sen/core/obj/connection_guard.h"
 #include "sen/core/obj/object.h"
@@ -28,7 +30,8 @@ public:
   BridgeComponent(SwapQueue<Command>* commands,
                   SwapQueue<Notification>* notifications,
                   double freqHz,
-                  std::vector<std::string> imports);
+                  std::vector<std::string> imports,
+                  TypeSources typeSources = {});
   ~BridgeComponent() override;
 
   sen::kernel::FuncResult load(sen::kernel::LoadApi&& api) override;
@@ -39,6 +42,9 @@ public:
 
   /// Types imported from packages (valid after load()).
   [[nodiscard]] const sen::CustomTypeRegistry* getImportedTypes() const noexcept;
+
+  /// The kernel registry (valid after load()).
+  [[nodiscard]] const sen::CustomTypeRegistry* getKernelTypes() const noexcept { return kernelTypes_; }
 
 private:
   struct Subscription
@@ -61,6 +67,14 @@ private:
   void handle(CmdOpen& cmd);
   void handle(CmdClose& cmd);
   void handle(CmdInvoke& cmd);
+  void handle(CmdPublish& cmd);
+  void handle(CmdUnpublish& cmd);
+  void handle(CmdSetNext& cmd);
+  void handle(CmdEmitEvent& cmd);
+  void handle(CmdMethodReply& cmd);
+
+  void parkCall(int64_t localKey, ScriptedObject& obj, ParkedCall&& call);
+  void unpublish(int64_t localKey, const std::string& reason);
 
   void objectAdded(int64_t subId, sen::Object* obj);
   void objectRemoved(int64_t subId, sen::Object* obj);
@@ -73,11 +87,28 @@ private:
   SwapQueue<Notification>* notifications_;
   double freqHz_;
   std::vector<std::string> imports_;
+  TypeSources typeSources_;
+  sen::CustomTypeRegistry* kernelTypes_ = nullptr;
 
   sen::kernel::RunApi* api_ = nullptr;
   std::unique_ptr<sen::kernel::PackageManager> packageManager_;
   std::map<int64_t, std::unique_ptr<Subscription>> subscriptions_;
   std::map<ObjectKey, Tracked> tracked_;
+
+  struct Published
+  {
+    std::shared_ptr<ScriptedObject> object;
+    std::shared_ptr<sen::ObjectSource> source;
+  };
+  struct Parked
+  {
+    int64_t localKey = 0;
+    std::weak_ptr<sen::Object> object;
+    ParkedCall call;
+  };
+  std::map<int64_t, Published> published_;  // by localKey
+  std::map<int64_t, Parked> parked_;        // by callId
+  int64_t nextCallId_ = 1;
   std::atomic_bool running_ = false;
 };
 

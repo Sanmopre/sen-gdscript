@@ -64,6 +64,10 @@ private:
   void emitStruct(std::string& out, const sen::StructType& type);
   void emitVariant(std::string& out, const sen::VariantType& type);
   void emitClass(std::string& out, const sen::ClassType& type);
+  /// The base a GDScript class extends to implement (publish) the Sen class.
+  void emitLocalBase(std::string& out, const sen::ClassType& type);
+  /// "PkgClass.InnerBase" for a class, or "" if it has none.
+  std::string localBaseRef(const sen::ClassType& type) const;
   void emitAliasOrSequence(std::string& out, const sen::CustomType& type);
 
   /// GDScript static type hint for a Sen type ("" means untyped/Variant).
@@ -85,6 +89,7 @@ private:
   GeneratorOptions options_;
   std::map<std::string, TypeRef> refs_;                      // qualified sen name -> location
   std::map<std::string, std::string> registryClasses_;       // qualified class name -> "pkgClass.Inner"
+  std::map<std::string, TypeRef> localBases_;                // qualified class name -> its ...Base class
   std::map<std::string, std::set<std::string>> usedInner_;   // pkgClass -> inner names in use
   std::set<std::string> usedPkgClasses_;
   std::vector<std::string> warnings_;

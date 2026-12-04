@@ -5,6 +5,8 @@
 #include "sen/core/meta/type_registry.h"
 
 #include <godot_cpp/classes/engine.hpp>
+#include <godot_cpp/classes/file_access.hpp>
+#include <godot_cpp/classes/json.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
@@ -82,6 +84,44 @@ Error SenClient::start()
   {
     options.imports.push_back(sd(imp));
   }
+  auto addPaths = [](const PackedStringArray& in, std::vector<std::string>& out)
+  {
+    for (const auto& p: in)
+    {
+      out.push_back(globalPath(p));
+    }
+  };
+  addPaths(stlFiles_, options.typeSources.stlFiles);
+  addPaths(stlIncludes_, options.typeSources.stlIncludes);
+  addPaths(fomDirs_, options.typeSources.fomDirs);
+  addPaths(fomMappings_, options.typeSources.fomMappings);
+  for (const auto& path: codegenSettings_)
+  {
+    const String text = FileAccess::get_file_as_string(path);
+    const Variant parsed = JSON::parse_string(text);
+    if (parsed.get_type() != Variant::DICTIONARY)
+    {
+      UtilityFunctions::push_error("SenClient: cannot read codegen settings ", path);
+      continue;
+    }
+    const Dictionary classes = Dictionary(parsed).get("classes", Dictionary());
+    const Array names = classes.keys();
+    for (int64_t i = 0; i < names.size(); ++i)
+    {
+      const Dictionary entry = classes[names[i]];
+      auto& ann = options.typeSources.settings.classAnnotations[sd(names[i])];
+      const Array checked = entry.get("checkedProperties", Array());
+      for (int64_t j = 0; j < checked.size(); ++j)
+      {
+        ann.checkedProperties.insert(sd(checked[j]));
+      }
+      const Array deferred = entry.get("deferredMethods", Array());
+      for (int64_t j = 0; j < deferred.size(); ++j)
+      {
+        ann.deferredMethods.insert(sd(deferred[j]));
+      }
+    }
+  }
 
   runtime_ = std::make_unique<SenRuntime>();
   const auto err = runtime_->start(options);
@@ -121,6 +161,16 @@ void SenClient::stop()
     kv.value.object->invalidate();
   }
   objects_.clear();
+  std::vector<Ref<SenLocalObject>> locals;
+  for (auto& kv: localObjects_)
+  {
+    locals.push_back(kv.value);
+  }
+  localObjects_.clear();
+  for (auto& o: locals)
+  {
+    o->onUnpublished();
+  }
   for (auto& [id, pending]: pendingCalls_)
   {
     pending.call->finish(false, Variant(), "Sen kernel stopped");
@@ -192,22 +242,60 @@ Array SenClient::get_objects() const
   return out;
 }
 
-Dictionary SenClient::get_type(const String& qualifiedName) const
+sen::MaybeConstTypeHandle<> SenClient::findType(const std::string& name) const
 {
-  const auto name = sd(qualifiedName);
   if (auto itr = seenClasses_.find(name); itr != seenClasses_.end())
   {
-    return describeType(*itr->second);
+    return sen::ConstTypeHandle<>(itr->second);
   }
   if (runtime_)
   {
-    if (const auto* reg = runtime_->getImportedTypes())
+    for (const auto* reg: {runtime_->getImportedTypes(), runtime_->getKernelTypes()})
     {
-      if (auto t = reg->get(name))
+      if (reg != nullptr)
       {
-        return describeType(*t.value());
+        if (auto t = reg->get(name))
+        {
+          return t;
+        }
       }
     }
+  }
+  return std::nullopt;
+}
+
+sen::MaybeConstTypeHandle<sen::ClassType> SenClient::findClass(const std::string& name) const
+{
+  if (auto t = findType(name))
+  {
+    return sen::dynamicTypeHandleCast<const sen::ClassType>(t.value());
+  }
+  return std::nullopt;
+}
+
+Dictionary SenClient::get_type(const String& qualifiedName) const
+{
+  if (auto t = findType(sd(qualifiedName)))
+  {
+    return describeType(*t.value());
+  }
+  return {};
+}
+
+int64_t SenClient::get_type_hash(const String& qualifiedName) const
+{
+  if (auto t = findType(sd(qualifiedName)))
+  {
+    return static_cast<int64_t>(t.value()->getHash().get());
+  }
+  return 0;
+}
+
+String SenClient::get_type_signature(const String& qualifiedName) const
+{
+  if (auto t = findType(sd(qualifiedName)))
+  {
+    return typeSignature(*t.value());
   }
   return {};
 }
@@ -221,11 +309,15 @@ PackedStringArray SenClient::list_types() const
   }
   if (runtime_)
   {
-    if (const auto* reg = runtime_->getImportedTypes())
+    for (const auto* reg: {runtime_->getImportedTypes(), runtime_->getKernelTypes()})
     {
+      if (reg == nullptr)
+      {
+        continue;
+      }
       for (const auto& [name, t]: reg->getAll())
       {
-        if (seenClasses_.count(name) == 0)
+        if (seenClasses_.count(name) == 0 && !out.has(gd(name)))
         {
           out.push_back(gd(name));
         }
@@ -278,6 +370,10 @@ void SenClient::poll()
   if (!runtime_)
   {
     return;
+  }
+  for (auto& kv: localObjects_)
+  {
+    flushLocalObject(kv.value.ptr());
   }
   auto notifications = runtime_->takeNotifications();
   for (auto& n: notifications)
@@ -402,6 +498,159 @@ void SenClient::handle(NtfLog& n)
 }
 
 // -------------------------------------------------------------------------------------------------
+// Publishing
+// -------------------------------------------------------------------------------------------------
+
+void SenClient::postCommand(Command&& cmd)
+{
+  if (runtime_)
+  {
+    runtime_->post(std::move(cmd));
+  }
+}
+
+SenLocalObject* SenClient::findLocal(int64_t localKey) const
+{
+  if (const auto* e = localObjects_.getptr(localKey))
+  {
+    return e->ptr();
+  }
+  return nullptr;
+}
+
+Error SenClient::publish(const String& bus, const Ref<SenLocalObject>& object, const Dictionary& values)
+{
+  if (object.is_null())
+  {
+    UtilityFunctions::push_error("Sen: publish() needs an object");
+    return ERR_INVALID_PARAMETER;
+  }
+  if (!runtime_)
+  {
+    UtilityFunctions::push_error("Sen: cannot publish ", object->get_name(), ": the Sen kernel is not running");
+    return ERR_UNCONFIGURED;
+  }
+  auto type = findType(sd(object->get_sen_class()));
+  if (!type)
+  {
+    UtilityFunctions::push_error("Sen: cannot publish ", object->get_name(), ": unknown class ",
+                                 object->get_sen_class(), " (load its STL/FOM types or import its package)");
+    return ERR_DOES_NOT_EXIST;
+  }
+  auto cls = sen::dynamicTypeHandleCast<const sen::ClassType>(type.value());
+  if (!cls)
+  {
+    UtilityFunctions::push_error("Sen: cannot publish ", object->get_name(), ": ", object->get_sen_class(),
+                                 " is not a class");
+    return ERR_INVALID_PARAMETER;
+  }
+  sen::VarMap initial;
+  const String err = object->prepareForPublish(this, cls.value(), bus, values, initial);
+  if (!err.is_empty())
+  {
+    UtilityFunctions::push_error("Sen: cannot publish ", object->get_name(), ": ", err);
+    return ERR_INVALID_PARAMETER;
+  }
+  localObjects_[object->getLocalKey()] = object;
+  runtime_->post(CmdPublish {object->getLocalKey(), sd(bus), cls.value(), sd(object->get_name()), std::move(initial)});
+  return OK;
+}
+
+void SenClient::unpublish(const Ref<SenLocalObject>& object)
+{
+  if (object.is_valid())
+  {
+    unpublish(object.ptr());
+  }
+}
+
+void SenClient::unpublish(SenLocalObject* object)
+{
+  const int64_t key = object->getLocalKey();
+  if (!localObjects_.has(key))
+  {
+    return;
+  }
+  Ref<SenLocalObject> keep(object);
+  flushLocalObject(object);
+  postCommand(CmdUnpublish {key});
+  localObjects_.erase(key);
+  object->onUnpublished();
+}
+
+void SenClient::flushLocalObject(SenLocalObject* object)
+{
+  if (object->hasPending() && localObjects_.has(object->getLocalKey()))
+  {
+    postCommand(CmdSetNext {object->getLocalKey(), object->takePending()});
+  }
+}
+
+Array SenClient::get_published_objects() const
+{
+  Array out;
+  for (const auto& kv: localObjects_)
+  {
+    out.push_back(kv.value);
+  }
+  return out;
+}
+
+void SenClient::handle(NtfPublished& n)
+{
+  if (auto* o = findLocal(n.localKey))
+  {
+    Ref<SenLocalObject> keep(o);
+    o->onPublished(n.objectId);
+  }
+}
+
+void SenClient::handle(NtfPublishFailed& n)
+{
+  if (auto* o = findLocal(n.localKey))
+  {
+    Ref<SenLocalObject> keep(o);
+    localObjects_.erase(n.localKey);
+    o->onPublishFailed(gd(n.error));
+  }
+}
+
+void SenClient::handle(NtfMethodCall& n)
+{
+  if (auto* o = findLocal(n.localKey))
+  {
+    Ref<SenLocalObject> keep(o);
+    o->onMethodCall(n);
+  }
+  else
+  {
+    postCommand(CmdMethodReply {n.callId, false, {}, "object no longer exists"});
+  }
+}
+
+void SenClient::handle(NtfRemoteSet& n)
+{
+  if (auto* o = findLocal(n.localKey))
+  {
+    Ref<SenLocalObject> keep(o);
+    o->onRemoteSet(n);
+  }
+}
+
+void SenClient::handle(NtfLocalError& n)
+{
+  if (auto* o = findLocal(n.localKey))
+  {
+    Ref<SenLocalObject> keep(o);
+    o->onError(gd(n.error));
+  }
+  else
+  {
+    UtilityFunctions::push_error("Sen: ", gd(n.error));
+  }
+}
+
+// -------------------------------------------------------------------------------------------------
 // Bindings
 // -------------------------------------------------------------------------------------------------
 
@@ -430,7 +679,26 @@ void SenClient::_bind_methods()
   ClassDB::bind_method(D_METHOD("get_objects"), &SenClient::get_objects);
   ClassDB::bind_method(D_METHOD("get_type", "qualified_name"), &SenClient::get_type);
   ClassDB::bind_method(D_METHOD("list_types"), &SenClient::list_types);
+  ClassDB::bind_method(D_METHOD("get_type_hash", "qualified_name"), &SenClient::get_type_hash);
+  ClassDB::bind_method(D_METHOD("get_type_signature", "qualified_name"), &SenClient::get_type_signature);
+  ClassDB::bind_method(D_METHOD("set_stl_files", "files"), &SenClient::set_stl_files);
+  ClassDB::bind_method(D_METHOD("get_stl_files"), &SenClient::get_stl_files);
+  ClassDB::bind_method(D_METHOD("set_stl_include_paths", "paths"), &SenClient::set_stl_include_paths);
+  ClassDB::bind_method(D_METHOD("get_stl_include_paths"), &SenClient::get_stl_include_paths);
+  ClassDB::bind_method(D_METHOD("set_fom_dirs", "dirs"), &SenClient::set_fom_dirs);
+  ClassDB::bind_method(D_METHOD("get_fom_dirs"), &SenClient::get_fom_dirs);
+  ClassDB::bind_method(D_METHOD("set_fom_mappings", "files"), &SenClient::set_fom_mappings);
+  ClassDB::bind_method(D_METHOD("get_fom_mappings"), &SenClient::get_fom_mappings);
   ClassDB::bind_method(D_METHOD("poll"), &SenClient::poll);
+  ClassDB::bind_method(D_METHOD("set_codegen_settings", "files"), &SenClient::set_codegen_settings);
+  ClassDB::bind_method(D_METHOD("get_codegen_settings"), &SenClient::get_codegen_settings);
+  ClassDB::bind_method(D_METHOD("publish", "bus", "object", "values"),
+                       static_cast<Error (SenClient::*)(const String&, const Ref<SenLocalObject>&, const Dictionary&)>(
+                         &SenClient::publish),
+                       DEFVAL(Dictionary()));
+  ClassDB::bind_method(D_METHOD("unpublish", "object"),
+                       static_cast<void (SenClient::*)(const Ref<SenLocalObject>&)>(&SenClient::unpublish));
+  ClassDB::bind_method(D_METHOD("get_published_objects"), &SenClient::get_published_objects);
 
   ADD_PROPERTY(PropertyInfo(Variant::STRING, "config_path", PROPERTY_HINT_FILE, "*.yaml"), "set_config_path",
                "get_config_path");
@@ -440,6 +708,13 @@ void SenClient::_bind_methods()
   ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "library_paths"), "set_library_paths",
                "get_library_paths");
   ADD_PROPERTY(PropertyInfo(Variant::BOOL, "auto_start"), "set_auto_start", "get_auto_start");
+  ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "stl_files"), "set_stl_files", "get_stl_files");
+  ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "stl_include_paths"), "set_stl_include_paths",
+               "get_stl_include_paths");
+  ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "fom_dirs"), "set_fom_dirs", "get_fom_dirs");
+  ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "fom_mappings"), "set_fom_mappings", "get_fom_mappings");
+  ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "codegen_settings"), "set_codegen_settings",
+               "get_codegen_settings");
   ADD_PROPERTY(PropertyInfo(Variant::BOOL, "run_in_editor"), "set_run_in_editor", "get_run_in_editor");
 
   ADD_SIGNAL(MethodInfo("started"));

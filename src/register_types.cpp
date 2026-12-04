@@ -1,5 +1,6 @@
 #include "api/sen_call.h"
 #include "api/sen_client.h"
+#include "api/sen_local_object.h"
 #include "api/sen_object.h"
 #include "api/sen_subscription.h"
 #include "codegen/sen_codegen.h"
@@ -22,6 +23,8 @@ void initializeModule(ModuleInitializationLevel level)
   }
   GDREGISTER_CLASS(godot_sen::SenCall);
   GDREGISTER_CLASS(godot_sen::SenObject);
+  GDREGISTER_CLASS(godot_sen::SenMethodRequest);
+  GDREGISTER_CLASS(godot_sen::SenLocalObject);
   GDREGISTER_CLASS(godot_sen::SenSubscription);
   GDREGISTER_CLASS(godot_sen::SenClient);
   GDREGISTER_CLASS(godot_sen::SenCodegen);

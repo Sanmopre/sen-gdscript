@@ -85,6 +85,17 @@ func generate(mode: String = "") -> Dictionary:
 	for w in report.get("warnings", []):
 		_log_line("[color=orange]%s[/color]" % w)
 	_log_line("[color=green]Generated %d types in %d files into %s[/color]" % [report["types"], report["files"].size(), out_dir])
+	# a copy of the inputs, for exported games that publish objects (types loaded at runtime)
+	var inputs := {"settings_files": ProjectSettings.get_setting("sen/codegen/settings_files", PackedStringArray())}
+	if mode == "fom":
+		inputs["fom_dirs"] = ProjectSettings.get_setting(KEY_FOM_DIRS, PackedStringArray())
+		inputs["fom_mappings"] = ProjectSettings.get_setting(KEY_FOM_MAPPINGS, PackedStringArray())
+	else:
+		inputs["stl_files"] = ProjectSettings.get_setting(KEY_STL_FILES, PackedStringArray())
+		inputs["stl_include_paths"] = ProjectSettings.get_setting(KEY_STL_INCLUDES, PackedStringArray())
+	var bundle_err := SenSources.bundle(out_dir, inputs)
+	if bundle_err != "":
+		_log_line("[color=orange]Could not copy the type sources: %s[/color]" % bundle_err)
 	EditorInterface.get_resource_filesystem().scan()
 	return report
 
