@@ -6,11 +6,13 @@
 
 #include "sen/core/lang/fom_parser.h"
 #include "sen/core/lang/stl_resolver.h"
+#include "sen/core/meta/time_types.h"
 #include "sen/kernel/type_specs_utils.h"
 
 #include <exception>
 #include <filesystem>
 #include <limits>
+#include <optional>
 #include <set>
 #include <type_traits>
 #include <unordered_map>
@@ -165,6 +167,20 @@ void canonicalizeSpec(sen::kernel::CustomTypeSpec& spec, const std::function<voi
 
 }  // namespace
 
+/// Sen's native time types (sen.Duration, sen.TimeStamp), or nothing for any other name.
+static std::optional<sen::ConstTypeHandle<sen::CustomType>> nativeTimeType(std::string_view qualifiedName)
+{
+  for (sen::ConstTypeHandle<sen::CustomType> native: {sen::ConstTypeHandle<sen::CustomType>(sen::DurationType::get()),
+                                                      sen::ConstTypeHandle<sen::CustomType>(sen::TimestampType::get())})
+  {
+    if (native->getQualifiedName() == qualifiedName)
+    {
+      return native;
+    }
+  }
+  return std::nullopt;
+}
+
 std::vector<sen::ConstTypeHandle<sen::CustomType>> canonicalizeTypes(
   const std::vector<sen::ConstTypeHandle<sen::CustomType>>& parsed,
   const sen::CustomTypeRegistry& knownTypes,
@@ -212,6 +228,13 @@ std::vector<sen::ConstTypeHandle<sen::CustomType>> canonicalizeTypes(
     if (auto known = knownTypes.get(std::string(type->getQualifiedName())); known && !known.value()->isAliasType())
     {
       continue;  // already defined (natively, or by an imported package): dependents resolve to that one
+    }
+    // the parser defines Sen's time types as plain quantities; compiled code uses the native ones (other kind, hash)
+    if (auto native = nativeTimeType(type->getQualifiedName()))
+    {
+      built.add(*native);
+      out.push_back(*native);
+      continue;
     }
     try
     {
