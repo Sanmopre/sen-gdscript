@@ -5,6 +5,9 @@
 //   calc.implement("add", func(req: SenMethodRequest): req.reply(req.args[0] + req.args[1]))
 //   Sen.publish("my.tutorial", calc, {"model": "godot"})
 //   calc.emit_event("divisionByZero", [])
+//
+//   var probe := SenLocalObject.create("pubtest.Probe", "")
+//   probe.load_yaml("res://objects/probe.yaml")   # name, bus and property values, parsed by Sen
 #pragma once
 
 #include "runtime/messages.h"
@@ -96,6 +99,16 @@ public:
   void implement(const godot::StringName& method, const godot::Callable& handler);
   void set_validator(const godot::StringName& property, const godot::Callable& validator);
   void unpublish();
+  /// Fills the object from a YAML file, parsed by Sen's YAML loader (the one kernel configs use, includes resolved).
+  /// Keys are property names (static ones included), plus the optional "name" (used if the object has none yet),
+  /// "class" (must be the object's class) and "bus" (see get_yaml_bus). A file with an "objects" list, as in a Sen
+  /// kernel config, gives the entry whose name (or else class) matches. Values are converted to the property types
+  /// with Sen's adaptVariant: enumerators by name, structs as maps, sequences as lists, ...
+  godot::Error load_yaml(const godot::String& path);
+  /// The "bus" the last load_yaml gave ("" if none).
+  godot::String get_yaml_bus() const { return yamlBus_; }
+  /// The YAML file as Sen reads it (includes resolved), as plain Godot values.
+  static godot::Variant read_yaml(const godot::String& path);
   godot::Dictionary describe() const;
   godot::PackedStringArray get_class_lineage() const;
   godot::String _to_string() const;
@@ -137,6 +150,7 @@ private:
   godot::String className_;
   godot::String name_;
   godot::String bus_;
+  godot::String yamlBus_;
   State state_ = State::idle;
   uint32_t objectId_ = 0;
   godot::Dictionary props_;       // last value set from GDScript or remotely

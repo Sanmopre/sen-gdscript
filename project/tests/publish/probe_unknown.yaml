@@ -1,0 +1,3 @@
+# Invalid: a property the class does not have
+count: 5
+nonsense: 1

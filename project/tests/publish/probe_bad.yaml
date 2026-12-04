@@ -1,0 +1,4 @@
+# Invalid: an enumerator that does not exist (load_yaml must fail and change nothing)
+name: badProbe
+count: 99
+mode: exploded

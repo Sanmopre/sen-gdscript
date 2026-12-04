@@ -216,6 +216,30 @@ Methods you don't override fail with "not implemented". The registry also has `b
 An RPR entity is published the same way (`extends SenRprPhysicalV20.AircraftBase`; its static `entityIdentifier` and
 `alternateEntityType` go in `publish()`).
 
+**From YAML.** An object's name, bus and property values (static ones included) can come from a YAML file. Sen's
+own YAML loader reads it, the one kernel configs use, so includes work as there. Each value is converted to its
+property's type by Sen (`adaptVariant`): enumerators by name, structs as maps, sequences as lists.
+
+```yaml
+# res://objects/calc.yaml
+name: myCalc               # used if the object was not given a name
+class: calculators.Calculator   # optional; must match
+bus: my.tutorial           # optional; used by publish() without a bus
+model: godot               # a static property
+current: 0.5
+```
+
+```gdscript
+var calc := MyCalc.new("", "res://objects/calc.yaml")   # or calc.load_yaml(path) before publishing
+calc.publish()                                          # on the file's bus
+```
+
+A file with an `objects` list, as in a kernel config, holds several objects. `load_yaml` takes the entry with the
+object's name, or, when the object has no name, the first entry of its class. If the file has an error (unknown
+property, a value that does not fit), the object is left unchanged and `load_yaml` returns an error.
+`SenLocalObject.load_yaml(path)` does the same for untyped objects. `SenLocalObject.read_yaml(path)` returns the file
+as plain Godot values.
+
 **Untyped.** `SenLocalObject` is the object underneath, usable on its own:
 
 ```gdscript
@@ -320,6 +344,7 @@ tools/test_live.sh                     # producer over ether; covers discovery, 
 tools/gen_fom.sh fom/rpr fom/netn --mapping fom/mapping/mapping.xml   # generate + compile-check FOM types
 tools/test_replay.sh path/to/recording [--fom=<FOM dir>]  # replays a recording (a400: rpr.Aircraft + rpr.Expendables on ig.result); --fom also loads the FOM at runtime
 tools/test_publish_live.sh             # publishing from GDScript: in-process, across processes (consumer uses compiled packages), and typed (FOM_DIR=<FOM dir>)
+godot --headless --path project -s res://tests/test_yaml.gd   # objects filled from YAML (in-process, no network)
 tools/test_type_hash.sh                # hashes: compiled vs runtime-loaded vs bundled vs remote (FOM_DIR + RECORDING add the RPR comparison)
 ```
 

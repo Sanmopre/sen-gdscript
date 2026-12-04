@@ -1,0 +1,11 @@
+# A pubtest.Probe for test_yaml.gd: name, bus and property values (the static label included)
+name: yamlProbe
+class: pubtest.Probe
+bus: yaml.pub
+label: from yaml
+mode: running          # enumerator by name
+limit: 42.5
+where: {x: 1.5, y: -2.0}
+count: 7
+notes: hello
+samples: [1, 2, 3, 4, 5, 6, 7, 8]
