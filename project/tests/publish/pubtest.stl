@@ -1,0 +1,33 @@
+// Types used by the publishing tests (loaded at runtime, never compiled).
+package pubtest;
+
+enum Mode : u8 { idle, running, failed }
+
+struct Point
+{
+  x : f64,
+  y : f64
+}
+
+array<u32, 8> Samples;
+
+class Probe
+{
+  var label   : string [static];          // set when publishing
+  var mode    : Mode [writable];          // writable, accepted as is
+  var limit   : f32 [writable];           // writable, checked by GDScript (codegen_settings.json)
+  var where   : Point;
+  var count   : u32;
+  var notes   : string [confirmed];
+  var samples : Samples;
+
+  fn add(a: f32, b: f32) -> f32;
+  fn describePoint(p: Point) -> string;
+  fn slowDouble(v: u32) -> u32;           // answered later (deferred in codegen_settings.json)
+  fn explode() -> bool;                   // always fails
+  fn notImplemented();
+  fn reset();
+
+  event pinged(n: u32, p: Point);
+  event nowEvent(tag: string);
+}
