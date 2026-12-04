@@ -1,0 +1,8 @@
+{
+  "classes": {
+    "pubtest.Probe": {
+      "checkedProperties": ["limit"],
+      "deferredMethods": ["slowDouble"]
+    }
+  }
+}
