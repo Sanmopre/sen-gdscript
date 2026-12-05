@@ -66,14 +66,30 @@ static func bundle(out_dir: String, inputs: Dictionary) -> String:
 	return err
 
 
-## Extracts a bundle (res://...) to user://sen_sources/ and returns
+## The bundle of a generated output folder where it is (res:// paths, fine wherever the files are real files, as
+## in the editor): {stl_files, stl_include_paths, fom_dirs, fom_mappings, codegen_settings}, or {} if none.
+static func read(out_dir: String) -> Dictionary:
+	var cfg := ConfigFile.new()
+	if cfg.load(out_dir.path_join(DIR).path_join(CFG)) != OK:
+		return {}
+	return {
+		"stl_files": PackedStringArray(cfg.get_value("stl", "files", PackedStringArray())),
+		"stl_include_paths": PackedStringArray(cfg.get_value("stl", "include_paths", PackedStringArray())),
+		"fom_dirs": PackedStringArray(cfg.get_value("fom", "dirs", PackedStringArray())),
+		"fom_mappings": PackedStringArray(cfg.get_value("fom", "mappings", PackedStringArray())),
+		"codegen_settings": PackedStringArray(cfg.get_value("codegen", "settings", PackedStringArray())),
+	}
+
+
+## Extracts a bundle (res://...) to user://<target_name>/ and returns
 ## {stl_files, stl_include_paths, fom_dirs, fom_mappings, codegen_settings} as absolute paths, or {} if none.
-static func materialize(out_dir: String) -> Dictionary:
+## Give each bundle its own `target_name` when extracting several.
+static func materialize(out_dir: String, target_name := DIR) -> Dictionary:
 	var root := out_dir.path_join(DIR)
 	var cfg := ConfigFile.new()
 	if cfg.load(root.path_join(CFG)) != OK:
 		return {}
-	var target := "user://" + DIR
+	var target := "user://" + target_name
 	var map_path := func(p: String) -> String:
 		return ProjectSettings.globalize_path(target.path_join(p.substr(root.length() + 1)))
 	# copy every file listed (and the content of the bundled directories)

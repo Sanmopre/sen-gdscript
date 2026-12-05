@@ -27,6 +27,13 @@ func _init() -> void:
 			var bundled := SenSources.materialize(ProjectSettings.get_setting("sen/codegen/output_dir", "res://sen_types"))
 			if not bundled.is_empty():
 				src = bundled
+		# Other generated output folders (e.g. an STL package next to the FOM): their bundled sources too
+		for dir in ProjectSettings.get_setting("sen/publish/extra_type_dirs", PackedStringArray()):
+			var extra := SenSources.materialize(dir, "sen_sources_" + dir.trim_suffix("/").get_file()) 					if OS.has_feature("template") else SenSources.read(dir)
+			if extra.is_empty():
+				push_warning("Sen: no bundled type sources in %s (generate its types first)" % dir)
+			for key in extra:
+				src[key] = PackedStringArray(src[key]) + PackedStringArray(extra[key])
 		stl_files = src["stl_files"]
 		stl_include_paths = src["stl_include_paths"]
 		fom_dirs = src["fom_dirs"]

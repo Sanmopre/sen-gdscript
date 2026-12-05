@@ -176,6 +176,9 @@ from the same STL / FOM files the generator uses, parsed when the kernel starts.
 generator's inputs (`sen/codegen/*`) at startup. A `SenClient` you create yourself takes them in `stl_files`,
 `stl_include_paths`, `fom_dirs`, `fom_mappings` and `codegen_settings`. Checked properties and deferred methods come
 from Sen codegen settings files (`sen/codegen/settings_files`, the same JSON `sen gen` uses).
+Types generated earlier into other output folders (say an STL package in `res://sen_types/ig` next to the FOM in
+`res://sen_types/fom`) are loaded too when their folders are listed in `sen/publish/extra_type_dirs`: the autoload
+reads the sources bundled there (`<folder>/sen_sources/`, see *Exported games*).
 Types loaded this way get exactly the hashes compiled Sen packages give them (quantities and aliases are normalised as
 the C++ generator does), so C++ peers that use compiled packages see the same classes. A type that is already known,
 for example from an imported package, is kept. The full RPR FOM (959 types) takes about 0.3 s to load.

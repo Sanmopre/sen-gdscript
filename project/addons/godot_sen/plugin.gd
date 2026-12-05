@@ -19,6 +19,7 @@ var SETTINGS := {
 	"sen/codegen/output_dir": [TYPE_STRING, PROPERTY_HINT_DIR, "", "res://sen_types"],
 	"sen/codegen/settings_files": [TYPE_PACKED_STRING_ARRAY, PROPERTY_HINT_NONE, "", PackedStringArray()],
 	"sen/publish/runtime_types": [TYPE_BOOL, PROPERTY_HINT_NONE, "", true],
+	"sen/publish/extra_type_dirs": [TYPE_PACKED_STRING_ARRAY, PROPERTY_HINT_NONE, "", PackedStringArray()],
 }
 
 var _dock: EditorDock
