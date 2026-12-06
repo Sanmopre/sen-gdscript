@@ -9,6 +9,9 @@ reloadable = false
 windows.editor.x86_64 = "res://addons/godot_sen/bin/godot_sen.dll"
 windows.debug.x86_64 = "res://addons/godot_sen/bin/godot_sen.dll"
 windows.release.x86_64 = "res://addons/godot_sen/bin/godot_sen.dll"
+linux.editor.x86_64 = "res://addons/godot_sen/bin/libgodot_sen.so"
+linux.debug.x86_64 = "res://addons/godot_sen/bin/libgodot_sen.so"
+linux.release.x86_64 = "res://addons/godot_sen/bin/libgodot_sen.so"
 
 [dependencies]
 
@@ -18,4 +21,11 @@ windows.x86_64 = {
     "res://addons/godot_sen/bin/util.dll" : "",
     "res://addons/godot_sen/bin/spdlog.dll" : "",
     "res://addons/godot_sen/bin/ether.dll" : ""
+}
+linux.x86_64 = {
+    "res://addons/godot_sen/bin/libcore.so.0.7.2" : "",
+    "res://addons/godot_sen/bin/libkernel.so.0.7.2" : "",
+    "res://addons/godot_sen/bin/libutil.so.0.7.2" : "",
+    "res://addons/godot_sen/bin/libspdlog.so.1.17" : "",
+    "res://addons/godot_sen/bin/libether.so" : ""
 }
