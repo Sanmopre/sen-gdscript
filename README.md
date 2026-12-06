@@ -61,6 +61,22 @@ build.bat
 The build places `godot_sen.dll` and the Sen runtime DLLs in `project/addons/godot_sen/bin/`. Close the Godot editor
 before rebuilding, because Windows locks DLLs that are in use.
 
+## Build (Linux)
+
+You need the Sen Linux release (`sen-0.7.2-x86_64-linux-gnu-12.3.0-release.tar.gz` from
+[airbus/sen releases](https://github.com/airbus/sen/releases)), GCC 12 (the compiler Sen 0.7.2 was built with), CMake
+3.24+ and Ninja. On Ubuntu 22.04: `sudo apt install gcc-12 g++-12 ninja-build cmake`.
+
+```sh
+git submodule update --init
+export SEN_RELEASE_DIR=/path/to/sen-0.7.2-x86_64-linux-gnu-12.3.0-release
+./build.sh
+```
+
+The build places `libgodot_sen.so` and the Sen runtime libraries (`libcore.so.0.7.2`, `libkernel.so.0.7.2`,
+`libutil.so.0.7.2`, `libspdlog.so.1.17`, `libether.so`) in `project/addons/godot_sen/bin/`. `libgodot_sen.so` and the Sen
+libraries find each other through `RUNPATH $ORIGIN`, in the addon and next to an exported executable.
+
 ## Packaging a release
 
 ```sh
