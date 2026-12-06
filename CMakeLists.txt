@@ -47,8 +47,10 @@ if(MSVC)
 else()
   # Find the Sen libraries next to libgodot_sen.so, in the addon and in an export.
   set_target_properties(godot_sen PROPERTIES
-    BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN" BUILD_WITH_INSTALL_RPATH ON
-    CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+    BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN" BUILD_WITH_INSTALL_RPATH ON)
+  # No -fvisibility=hidden: Sen's headers carry no visibility attributes, so hiding would give Sen's classes
+  # (e.g. sen::kernel::Component) private type_info copies in libgodot_sen.so, and dynamic_cast across the
+  # library boundary fails (std::bad_cast when the kernel starts).
   target_link_options(godot_sen PRIVATE -Wl,--no-undefined)
 endif()
 
