@@ -48,7 +48,9 @@ static func bundle(out_dir: String, inputs: Dictionary) -> String:
 	var fom := PackedStringArray()
 	for i in inputs.get("fom_dirs", PackedStringArray()).size():
 		var src: String = _abs(inputs["fom_dirs"][i])
-		var dst := root.path_join("fom_%d" % i)
+		# Sen names a FOM's package after its directory (types/fom/rpr -> rpr.Aircraft): keep the name, or the
+		# bundled types (fom_1.Aircraft) would not match the objects other processes publish.
+		var dst := root.path_join("fom_%d" % i).path_join(src.get_file())
 		err += _copy_dir(src, dst, ["xml"])
 		fom.append(dst)
 	cfg.set_value("fom", "dirs", fom)
