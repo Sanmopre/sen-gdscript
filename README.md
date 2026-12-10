@@ -26,7 +26,8 @@ rebuilt when your types change.
    and the **Sen** tab in the bottom panel (the type generator).
 4. Optional: generate typed GDScript for your STL/FOM types (see [Typed GDScript](#typed-gdscript-from-stl-or-fom)).
 
-Requirements: Windows x64, Godot 4.7, and Sen 0.7.2 on the other side of the bus.
+Requirements: Godot 4.7 and Sen 0.7.2 on the other side of the bus. The release zip is for Windows x64; on Linux
+x86_64 (glibc 2.35+, e.g. Ubuntu 22.04) build the addon from source, see [Build (Linux)](#build-linux).
 
 Exporting works as usual. Godot copies `godot_sen.dll` and the Sen DLLs next to the exported `.exe` (both debug and
 release exports have been tested). On first run, Windows may ask to allow network access, because `ether` needs it to
@@ -288,7 +289,9 @@ How it behaves:
 
 **Exported games.** The generator also copies its inputs into `<output folder>/sen_sources/` (with a `sources.cfg`).
 In an exported game, or when the original files are missing, the autoload extracts them to `user://sen_sources/` and
-loads the types from there. Add `*.stl, *.xml, *.json, *.cfg` to the export preset's **Filters to export non-resource
+loads the types from there. FOM directories keep their names inside the bundle (`fom_<i>/<directory>`), because Sen
+names a FOM's package after its directory: `rpr.Aircraft` stays `rpr.Aircraft`, and objects published by other
+processes are recognised. Add `*.stl, *.xml, *.json, *.cfg` to the export preset's **Filters to export non-resource
 files**.
 
 ### How it works (and why it is possible without C++)
