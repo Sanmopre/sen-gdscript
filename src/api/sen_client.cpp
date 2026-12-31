@@ -1,5 +1,7 @@
 #include "api/sen_client.h"
 
+#include "entities/sen_entity_states.h"
+
 #include "convert/var_convert.h"
 
 #include "sen/core/meta/type_registry.h"
@@ -438,6 +440,13 @@ void SenClient::handle(NtfPropertyChanged& n)
 {
   if (auto* entry = objects_.getptr(n.objectId))
   {
+    if (n.property == "spatial")
+    {
+      if (auto* states = SenEntityStates::tracking(n.objectId))
+      {
+        states->take(n.objectId, n.value, n.commitNs, n.arrivalUs);
+      }
+    }
     Ref<SenObject> obj = entry->object;
     obj->applyPropertyChange(n);
   }

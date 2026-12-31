@@ -4,6 +4,7 @@
 #include "api/sen_object.h"
 #include "api/sen_subscription.h"
 #include "codegen/sen_codegen.h"
+#include "entities/sen_entity_states.h"
 
 #include <gdextension_interface.h>
 #include <godot_cpp/core/class_db.hpp>
@@ -28,6 +29,7 @@ void initializeModule(ModuleInitializationLevel level)
   GDREGISTER_CLASS(godot_sen::SenSubscription);
   GDREGISTER_CLASS(godot_sen::SenClient);
   GDREGISTER_CLASS(godot_sen::SenCodegen);
+  GDREGISTER_CLASS(godot_sen::SenEntityStates);
 }
 
 void uninitializeModule(ModuleInitializationLevel level)

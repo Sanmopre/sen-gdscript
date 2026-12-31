@@ -69,11 +69,59 @@ void SenObject::updateSnapshot(const sen::VarMap& props)
 
 void SenObject::applyPropertyChange(const NtfPropertyChanged& change)
 {
-  const auto* prop = (*cls_)->searchPropertyByName(change.property);
   const StringName key(gd(change.property));
+  times_[key] = Times {change.commitNs, change.arrivalUs};
+  if (auto* held = deferred_.getptr(key))
+  {
+    held->value = change.value;
+    held->fresh = true;
+    return;
+  }
+  const auto* prop = (*cls_)->searchPropertyByName(change.property);
   Variant value = toVariant(change.value, prop ? prop->getType().type() : nullptr);
   props_[key] = value;
   emit_signal("property_changed", key, value);
+}
+
+void SenObject::defer_property(const StringName& name)
+{
+  if (!deferred_.has(name))
+  {
+    deferred_[name] = Deferred {};
+  }
+}
+
+void SenObject::resolve(const StringName& name) const
+{
+  auto* held = deferred_.getptr(name);
+  if (held == nullptr || !held->fresh)
+  {
+    return;
+  }
+  held->fresh = false;
+  const auto* prop = (*cls_)->searchPropertyByName(std::string(String(name).utf8().get_data()));
+  props_[name] = toVariant(held->value, prop ? prop->getType().type() : nullptr);
+}
+
+Dictionary SenObject::get_properties() const
+{
+  for (const auto& kv: deferred_)
+  {
+    resolve(kv.key);
+  }
+  return props_.duplicate();
+}
+
+double SenObject::get_property_age(const StringName& name) const
+{
+  const auto* t = times_.getptr(name);
+  return t == nullptr ? -1.0 : static_cast<double>(steadyMicros() - t->arrivalUs) * 1e-6;
+}
+
+double SenObject::get_property_commit_time(const StringName& name) const
+{
+  const auto* t = times_.getptr(name);
+  return t == nullptr ? 0.0 : static_cast<double>(t->commitNs) * 1e-9;
 }
 
 void SenObject::applyEvent(const NtfEvent& ev)
@@ -158,6 +206,7 @@ Variant SenObject::get_property(const StringName& name) const
     UtilityFunctions::push_error("SenObject '", name_, "' has no property '", name, "'");
     return {};
   }
+  resolve(name);
   return props_[name];
 }
 
@@ -325,6 +374,7 @@ bool SenObject::_get(const StringName& name, Variant& ret) const
 {
   if (props_.has(name))
   {
+    resolve(name);
     ret = props_[name];
     return true;
   }
@@ -370,6 +420,9 @@ void SenObject::_bind_methods()
   ClassDB::bind_method(D_METHOD("set_property", "name", "value"), &SenObject::set_property);
   ClassDB::bind_method(D_METHOD("call_method", "name", "args"), &SenObject::call_method, DEFVAL(Array()));
   ClassDB::bind_method(D_METHOD("describe"), &SenObject::describe);
+  ClassDB::bind_method(D_METHOD("defer_property", "name"), &SenObject::defer_property);
+  ClassDB::bind_method(D_METHOD("get_property_age", "name"), &SenObject::get_property_age);
+  ClassDB::bind_method(D_METHOD("get_property_commit_time", "name"), &SenObject::get_property_commit_time);
 
   ADD_PROPERTY(PropertyInfo(Variant::INT, "id"), "", "get_id");
   ADD_PROPERTY(PropertyInfo(Variant::STRING, "name"), "", "get_name");

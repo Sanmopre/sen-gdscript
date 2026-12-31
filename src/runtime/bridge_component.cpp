@@ -252,7 +252,11 @@ void BridgeComponent::objectAdded(int64_t subId, sen::Object* obj)
          {
            if (auto o = weak.lock())
            {
-             notifications_->push(NtfPropertyChanged {key, std::string(p->getName()), o->getPropertyUntyped(p)});
+             notifications_->push(NtfPropertyChanged {key,
+                                                     std::string(p->getName()),
+                                                     o->getPropertyUntyped(p),
+                                                     o->getLastCommitTime().sinceEpoch().getNanoseconds(),
+                                                     steadyMicros()});
            }
          }}));
     }
