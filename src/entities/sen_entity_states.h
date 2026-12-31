@@ -66,6 +66,8 @@ public:
   // --- one entity
   godot::PackedFloat64Array get_situation(int64_t id, double time);
   godot::Dictionary get_update(int64_t id) const;
+  /// The time of the last update (as get_update().time), -1 without one: to ask whether there is a new one without the copy
+  double get_update_time(int64_t id) const;
   int64_t get_algorithm(int64_t id) const;
   bool has_spatial(int64_t id) const;
 

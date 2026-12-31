@@ -459,6 +459,16 @@ Dictionary SenEntityStates::get_update(int64_t id) const
   return d;
 }
 
+double SenEntityStates::get_update_time(int64_t id) const
+{
+  const auto it = index_.find(id);
+  if (it == index_.end() || !entries_[it->second].reckoner.hasSpatial())
+  {
+    return -1.0;
+  }
+  return entries_[it->second].reckoner.lastTime();
+}
+
 int64_t SenEntityStates::get_algorithm(int64_t id) const
 {
   const auto it = index_.find(id);
@@ -504,6 +514,7 @@ void SenEntityStates::_bind_methods()
   ClassDB::bind_method(D_METHOD("place", "origin_x", "origin_y", "origin_z", "ecef_to_engine"), &SenEntityStates::place);
   ClassDB::bind_method(D_METHOD("get_situation", "id", "time"), &SenEntityStates::get_situation);
   ClassDB::bind_method(D_METHOD("get_update", "id"), &SenEntityStates::get_update);
+  ClassDB::bind_method(D_METHOD("get_update_time", "id"), &SenEntityStates::get_update_time);
   ClassDB::bind_method(D_METHOD("get_algorithm", "id"), &SenEntityStates::get_algorithm);
   ClassDB::bind_method(D_METHOD("has_spatial", "id"), &SenEntityStates::has_spatial);
   ClassDB::bind_method(D_METHOD("get_stats"), &SenEntityStates::get_stats);
