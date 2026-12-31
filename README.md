@@ -355,6 +355,32 @@ accessors, one `emit_<event>()` per event, and a `_sen_bind()` that registers ea
 `_accept_<property>` check) as the handler for that member. A method that `await`s returns a function state, which
 the extension treats as "answer later".
 
+## Entities (RPR `spatial`) in C++
+
+`SenEntityStates` shows where RPR entities are for every frame, with Sen's own dead reckoning library (`sen::util`), in
+one call per frame instead of script code per entity:
+
+```gdscript
+var states := SenEntityStates.new()
+states.track(object, node)                  # once per entity: `node` (a Node3D, or null) is placed by place()
+# every frame
+states.begin_frame(now, Engine.time_scale)  # the clock of your scene (s) at this instant
+states.advance(now)                         # dead-reckoned and smoothed: get_ids(), get_values() (x, y, z, psi, theta, phi), get_flags()
+states.place(origin_x, origin_y, origin_z, ecef_to_engine_basis)
+```
+
+* A tracked object's `spatial` no longer becomes a Dictionary at every update, and `property_changed` is not emitted for it
+  (`SenObject.defer_property`); `get_property("spatial")` still gives the current value.
+* Each update is placed in time by **the host's commit time**, not by the frame it is seen in. The host's clock is not
+  ours: the smallest difference seen (the fastest update) is taken as the difference of the clocks, so what stays is the
+  delay of the fastest update; the jitter above it is gone. `use_commit_time = false` stamps updates when they arrive.
+  `get_stats()` tells the delay measured above the fastest update.
+* `max_age` (seconds, 0 = off): a moving entity whose host says nothing for that long stays where it was then and gets
+  `FLAG_STALE`, instead of flying on for ever.
+* The settings are those of Sen's `DrConfig`, plus `unrated_orientation_*` for updates without angular velocity and
+  `set_stops(id, true)` for entities that stop when their braking has used up their speed.
+* `SenObject.get_property_age(name)` and `get_property_commit_time(name)` tell when any property was last committed.
+
 ## Tests
 
 Set `GODOT` (the Godot 4.7 executable) and `SEN_RELEASE_DIR`, then run the scripts from Git Bash:
@@ -366,6 +392,7 @@ tools/test_live.sh                     # producer over ether; covers discovery, 
 tools/gen_fom.sh fom/rpr fom/netn --mapping fom/mapping/mapping.xml   # generate + compile-check FOM types
 tools/test_replay.sh path/to/recording [--fom=<FOM dir>]  # replays a recording (a400: rpr.Aircraft + rpr.Expendables on ig.result); --fom also loads the FOM at runtime
 tools/test_publish_live.sh             # publishing from GDScript: in-process, across processes (consumer uses compiled packages), and typed (FOM_DIR=<FOM dir>)
+godot --headless --path project -s res://tests/test_entity_states.gd   # SenEntityStates: dead reckoning, host clock, silent hosts (no network)
 godot --headless --path project -s res://tests/test_yaml.gd   # objects filled from YAML (in-process, no network)
 tools/test_type_hash.sh                # hashes: compiled vs runtime-loaded vs bundled vs remote (FOM_DIR + RECORDING add the RPR comparison)
 ```

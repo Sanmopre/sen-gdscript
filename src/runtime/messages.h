@@ -5,6 +5,7 @@
 #include "sen/core/meta/class_type.h"
 #include "sen/core/meta/var.h"
 
+#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -16,6 +17,12 @@ namespace godot_sen
 {
 
 using ObjectKey = uint32_t;  // sen::ObjectId::get()
+
+/// Microseconds on a clock that only runs forward, the same on every thread of this process.
+[[nodiscard]] inline int64_t steadyMicros() noexcept
+{
+  return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 // ---------------------------------------------------------------------------------------------
 // Godot -> Sen
@@ -107,6 +114,8 @@ struct NtfPropertyChanged
   ObjectKey objectId;
   std::string property;
   sen::Var value;
+  int64_t commitNs = 0;   // when its owner committed it, on the owner's clock (sen::TimeStamp, ns); 0: not known
+  int64_t arrivalUs = 0;  // when this process saw it (steadyMicros())
 };
 
 struct NtfEvent
