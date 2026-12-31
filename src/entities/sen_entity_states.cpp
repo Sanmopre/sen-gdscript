@@ -247,6 +247,7 @@ double SenEntityStates::madeAt(Entry& e, int64_t commitNs, int64_t arrivalUs)
     e.base = behind;
     e.baseAt = arrival;
     e.late = 0;
+    ++delays_;
     return arrival;
   }
   const double base = e.base + (arrival - e.baseAt) * kDrift;
@@ -258,6 +259,7 @@ double SenEntityStates::madeAt(Entry& e, int64_t commitNs, int64_t arrivalUs)
     }
     e.base = behind;
     e.baseAt = arrival;
+    ++delays_;  // the fastest so far: no delay
     return arrival;
   }
   double delay = behind - base;
